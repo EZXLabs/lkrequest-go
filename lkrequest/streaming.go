@@ -8,6 +8,9 @@ import (
 	"unsafe"
 )
 
+// StreamingResponse is a response whose body is read as it arrives, as
+// Request.SendStreaming returns it. It implements io.ReadCloser. A
+// StreamingResponse is not safe for concurrent use. Close it when done.
 type StreamingResponse struct {
 	ptr    uintptr
 	buf    []byte
@@ -36,6 +39,10 @@ func (s *StreamingResponse) finalize() {
 	_ = s.Close()
 }
 
+// Read reads the next bytes of the body into p, returning io.EOF at its end. It
+// blocks until more of the body arrives, the body ends or a timeout expires:
+// the total timeout still applies, and so does the read-idle timeout if one is
+// set.
 func (s *StreamingResponse) Read(p []byte) (int, error) {
 	if len(p) == 0 {
 		return 0, nil
@@ -119,6 +126,9 @@ func (s *StreamingResponse) Read(p []byte) (int, error) {
 	}
 }
 
+// Close stops reading and frees the response, discarding any body not yet read.
+// It returns the error, if any, the library reports while closing. Close may be
+// called more than once.
 func (s *StreamingResponse) Close() error {
 	if s == nil {
 		return nil
@@ -146,6 +156,7 @@ func (s *StreamingResponse) Close() error {
 	return closeErr
 }
 
+// StatusCode returns the HTTP status code, or 0 if s is closed.
 func (s *StreamingResponse) StatusCode() int {
 	if s == nil || s.ptr == 0 {
 		return 0
@@ -153,6 +164,8 @@ func (s *StreamingResponse) StatusCode() int {
 	return int(ffi_lk_streaming_response_status(s.ptr))
 }
 
+// HeaderCount returns the number of response headers, counting each value of a
+// repeated header.
 func (s *StreamingResponse) HeaderCount() int {
 	if s == nil || s.ptr == 0 {
 		return 0
@@ -160,6 +173,9 @@ func (s *StreamingResponse) HeaderCount() int {
 	return int(ffi_lk_streaming_response_header_count(s.ptr))
 }
 
+// HeaderAt returns the name, in lowercase, and the value of the header at
+// index, from 0 to HeaderCount()-1, or two empty strings if index is out of
+// range. The values of a repeated header sit next to each other.
 func (s *StreamingResponse) HeaderAt(index int) (name, value string) {
 	defer runtime.KeepAlive(s)
 	if s == nil || s.ptr == 0 || index < 0 {
@@ -189,6 +205,7 @@ func (s *StreamingResponse) HeaderAt(index int) (name, value string) {
 	return goStringN(unsafe.Pointer(cell[0]), cell[1]), goStringN(unsafe.Pointer(cell[2]), cell[3])
 }
 
+// Headers returns all response headers as an http.Header.
 func (s *StreamingResponse) Headers() http.Header {
 	headers := make(http.Header, s.HeaderCount())
 	for i := 0; i < s.HeaderCount(); i++ {
@@ -201,6 +218,8 @@ func (s *StreamingResponse) Headers() http.Header {
 	return headers
 }
 
+// DiagnosticsJSON describes how the request went, as Response.DiagnosticsJSON
+// does.
 func (s *StreamingResponse) DiagnosticsJSON() string {
 	defer runtime.KeepAlive(s)
 	if s == nil || s.ptr == 0 {
@@ -215,6 +234,8 @@ func (s *StreamingResponse) DiagnosticsJSON() string {
 	return goCString(unsafe.Pointer(cell[0]))
 }
 
+// Header returns the first value of the header name, matched without regard to
+// case, or "" if the response has none.
 func (s *StreamingResponse) Header(name string) string {
 	defer runtime.KeepAlive(s)
 	if s == nil || s.ptr == 0 {

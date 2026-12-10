@@ -16,6 +16,11 @@ const (
 	opCancelDrainWaitMs uint64 = 10
 )
 
+// Request is an HTTP request being built on a session. Its setters return the
+// request so that calls can be chained; the first one that fails records its
+// error, later setters do nothing, and the send method returns that error. A
+// request is sent once: the send methods consume it, and Clone makes a copy to
+// send again. A Request is not safe for concurrent use.
 type Request struct {
 	ptr          uintptr
 	consumed     atomic.Bool
@@ -118,6 +123,10 @@ func (r *Request) setStatus(status int32, action string) bool {
 	return true
 }
 
+// NewRequest creates a request for method and url on session. An invalid method
+// is an error; the URL is checked when the request is sent. Session.Get and the
+// other verb methods create requests too, reporting any error when the request
+// is sent.
 func NewRequest(session *Session, method, url string) (*Request, error) {
 	sp := session.loadPtr()
 	if sp == 0 {
@@ -155,6 +164,10 @@ func NewRequest(session *Session, method, url string) (*Request, error) {
 	return newRequestFromPtr(outRequest, session, method, url), nil
 }
 
+// AddHeader adds the header name with value to the request; an invalid name or
+// value is an error. The pairs of a Cookie header are merged with the session's
+// cookies and win over those of the same name. An Accept-Encoding header takes
+// the place of the one automatic decompression adds.
 func (r *Request) AddHeader(name, value string) *Request {
 	if !r.checkMutable() {
 		return r
@@ -175,6 +188,9 @@ func (r *Request) AddHeader(name, value string) *Request {
 	return r
 }
 
+// AddHeaderOrder appends name to the order in which this request sends its
+// headers, replacing the session's and client's order once a name is added. See
+// ClientBuilder.AddHeaderOrder.
 func (r *Request) AddHeaderOrder(name string) *Request {
 	if !r.checkMutable() {
 		return r
@@ -193,6 +209,7 @@ func (r *Request) AddHeaderOrder(name string) *Request {
 	return r
 }
 
+// AddH3HeaderOrder is AddHeaderOrder for this request when it goes over HTTP/3.
 func (r *Request) AddH3HeaderOrder(name string) *Request {
 	if !r.checkMutable() {
 		return r
@@ -211,6 +228,8 @@ func (r *Request) AddH3HeaderOrder(name string) *Request {
 	return r
 }
 
+// AddCookieOrder appends name to the order of cookies in this request's Cookie
+// header, replacing the session's and client's order once a name is added.
 func (r *Request) AddCookieOrder(name string) *Request {
 	if !r.checkMutable() {
 		return r
@@ -229,6 +248,8 @@ func (r *Request) AddCookieOrder(name string) *Request {
 	return r
 }
 
+// AddQuery appends the query parameter key with value to the URL, encoding
+// both. Parameters already in the URL are kept.
 func (r *Request) AddQuery(key, value string) *Request {
 	if !r.checkMutable() {
 		return r
@@ -249,6 +270,8 @@ func (r *Request) AddQuery(key, value string) *Request {
 	return r
 }
 
+// SetBodyBytes sets the request body to a copy of data, without setting a
+// Content-Type header.
 func (r *Request) SetBodyBytes(data []byte) *Request {
 	if !r.checkMutable() {
 		return r
@@ -267,6 +290,8 @@ func (r *Request) SetBodyBytes(data []byte) *Request {
 	return r
 }
 
+// SetTextBody sets the request body to text, without setting a Content-Type
+// header.
 func (r *Request) SetTextBody(text string) *Request {
 	if !r.checkMutable() {
 		return r
@@ -285,6 +310,9 @@ func (r *Request) SetTextBody(text string) *Request {
 	return r
 }
 
+// SetJSONBody sets the request body to the JSON document jsonStr, sent as it
+// is, and the Content-Type header to application/json. SetJSON encodes a Go
+// value instead.
 func (r *Request) SetJSONBody(jsonStr string) *Request {
 	if !r.checkMutable() {
 		return r
@@ -323,6 +351,8 @@ func (r *Request) SetJSON(v any) *Request {
 	return r.SetJSONBody(string(encoded))
 }
 
+// SetForm sets the request body to pairs, URL-encoded in the order of their
+// names, and the Content-Type header to application/x-www-form-urlencoded.
 func (r *Request) SetForm(pairs map[string]string) *Request {
 	ordered := orderedFormPairs(pairs)
 	return r.applyFormPairs(ordered)
@@ -391,6 +421,9 @@ func orderedFormPairs(pairs map[string]string) []formKV {
 	return ordered
 }
 
+// SetTimeout limits the whole request to ms milliseconds, overriding
+// ClientBuilder.SetTimeoutTotal; the phase timeouts still apply. Retries do not
+// restart it.
 func (r *Request) SetTimeout(ms uint64) *Request {
 	if !r.checkMutable() {
 		return r
@@ -406,6 +439,10 @@ func (r *Request) SetTimeout(ms uint64) *Request {
 	return r
 }
 
+// SetAutoDecompress chooses whether the response body is decompressed; it is by
+// default. While it is on and no Accept-Encoding is set, the request announces
+// every encoding the library decodes. While it is off, the body is returned as
+// it arrived.
 func (r *Request) SetAutoDecompress(enabled bool) *Request {
 	if !r.checkMutable() {
 		return r
@@ -424,6 +461,9 @@ func (r *Request) SetAutoDecompress(enabled bool) *Request {
 	return r
 }
 
+// SetCookie adds a cookie to this request alone, after the session's cookies; a
+// session cookie of the same name is sent as well. SetCookieOverride replaces
+// the session's cookie instead.
 func (r *Request) SetCookie(name, value string) *Request {
 	if !r.checkMutable() {
 		return r
@@ -444,6 +484,8 @@ func (r *Request) SetCookie(name, value string) *Request {
 	return r
 }
 
+// SetBasicAuth sets the Authorization header for Basic authentication with
+// username and password.
 func (r *Request) SetBasicAuth(username, password string) *Request {
 	if !r.checkMutable() {
 		return r
@@ -470,6 +512,7 @@ func (r *Request) SetBasicAuth(username, password string) *Request {
 	return r
 }
 
+// SetBearerAuth sets the Authorization header to "Bearer " followed by token.
 func (r *Request) SetBearerAuth(token string) *Request {
 	if !r.checkMutable() {
 		return r
@@ -488,6 +531,9 @@ func (r *Request) SetBearerAuth(token string) *Request {
 	return r
 }
 
+// SetProxy sends this request through the proxy at the URL proxy, overriding
+// the session's proxy. An invalid URL fails the send before anything is dialed,
+// without falling back to another route.
 func (r *Request) SetProxy(proxy string) *Request {
 	if !r.checkMutable() {
 		return r
@@ -506,6 +552,10 @@ func (r *Request) SetProxy(proxy string) *Request {
 	return r
 }
 
+// SetVersion limits the request to one HTTP version: HttpVersion10 and
+// HttpVersion11 mean HTTP/1.1 only, HttpVersion2 HTTP/2 only and HttpVersion3
+// HTTP/3 only, while HttpVersionUnknown leaves the choice to the session.
+// SetPreferredHTTPVersion offers more choices.
 func (r *Request) SetVersion(v HttpVersion) *Request {
 	if !r.checkMutable() {
 		return r
@@ -521,6 +571,9 @@ func (r *Request) SetVersion(v HttpVersion) *Request {
 	return r
 }
 
+// SetPreferredHTTPVersion sets how this request chooses its HTTP version,
+// overriding the session's choice while keeping the rest of its protocol
+// settings. Requires a library exporting lk_request_set_preferred_http_version.
 func (r *Request) SetPreferredHTTPVersion(v PreferredHTTPVersion) *Request {
 	if !r.checkMutable() {
 		return r
@@ -578,6 +631,9 @@ func (r *Request) SetH2PriorityWeight(weight uint8) *Request {
 	return r
 }
 
+// SetAcceptEncoding sets the encodings this request announces in
+// Accept-Encoding, and decompresses the response body to match, overriding
+// SessionBuilder.SetDefaultAcceptEncoding.
 func (r *Request) SetAcceptEncoding(bits AcceptEncoding) *Request {
 	if !r.checkMutable() {
 		return r
@@ -596,6 +652,8 @@ func (r *Request) SetAcceptEncoding(bits AcceptEncoding) *Request {
 	return r
 }
 
+// SetCookieOverride adds a cookie to this request alone that replaces every
+// session cookie of the same name.
 func (r *Request) SetCookieOverride(name, value string) *Request {
 	if !r.checkMutable() {
 		return r
@@ -616,6 +674,9 @@ func (r *Request) SetCookieOverride(name, value string) *Request {
 	return r
 }
 
+// SetMultipart sets the request body to the multipart form mp, with a
+// multipart/form-data Content-Type that carries its boundary. The request takes
+// mp over, so mp cannot be used again, and the request can no longer be cloned.
 func (r *Request) SetMultipart(mp *Multipart) *Request {
 	if !r.checkMutable() {
 		return r
@@ -643,6 +704,10 @@ func (r *Request) SetMultipart(mp *Multipart) *Request {
 
 var errCloneMultipart = errors.New("lk: cannot clone request with multipart body")
 
+// Clone returns a new request with the method, URL and settings of r, so that
+// the same request can be sent again; r may already have been sent. A request
+// with a multipart body cannot be cloned, and one that recorded a setter error
+// returns that error.
 func (r *Request) Clone() (*Request, error) {
 	if r == nil {
 		return nil, ErrNilHandle
@@ -675,6 +740,9 @@ func (r *Request) Clone() (*Request, error) {
 	return clone, nil
 }
 
+// Send sends the request and waits for the response, body included. It consumes
+// the request: sending it again returns ErrRequestConsumed, and later setters
+// do nothing. A setter error is returned without sending.
 func (r *Request) Send() (*Response, error) {
 	if r == nil {
 		return nil, ErrNilHandle
@@ -715,6 +783,8 @@ func (r *Request) Send() (*Response, error) {
 	return newResponseFromPtr(outResponse), nil
 }
 
+// SendWithContext is Send that gives up when ctx is done, cancelling the
+// request and returning ctx's error. A nil ctx means context.Background.
 func (r *Request) SendWithContext(ctx context.Context) (*Response, error) {
 	if ctx == nil {
 		ctx = context.Background()
@@ -764,6 +834,9 @@ func (r *Request) SendWithContext(ctx context.Context) (*Response, error) {
 	return takeResponseFromOp(op, state)
 }
 
+// SendStreaming sends the request and returns once the response header has
+// arrived; the body is read from the StreamingResponse, which must be closed.
+// It consumes the request as Send does.
 func (r *Request) SendStreaming() (*StreamingResponse, error) {
 	if r == nil {
 		return nil, ErrNilHandle
@@ -804,6 +877,9 @@ func (r *Request) SendStreaming() (*StreamingResponse, error) {
 	return newStreamingResponseFromPtr(outStream), nil
 }
 
+// SendStreamingWithContext is SendStreaming that gives up waiting for the
+// response header when ctx is done, returning ctx's error. Reading the body
+// afterwards does not watch ctx. A nil ctx means context.Background.
 func (r *Request) SendStreamingWithContext(ctx context.Context) (*StreamingResponse, error) {
 	if ctx == nil {
 		ctx = context.Background()
@@ -853,6 +929,9 @@ func (r *Request) SendStreamingWithContext(ctx context.Context) (*StreamingRespo
 	return takeStreamingResponseFromOp(op, state)
 }
 
+// SendAsync runs SendWithContext in a new goroutine. The first channel receives
+// the response or the second the error, and both are closed once
+// SendWithContext returns.
 func (r *Request) SendAsync(ctx context.Context) (<-chan *Response, <-chan error) {
 	respCh := make(chan *Response, 1)
 	errCh := make(chan error, 1)
@@ -873,6 +952,9 @@ func (r *Request) SendAsync(ctx context.Context) (<-chan *Response, <-chan error
 	return respCh, errCh
 }
 
+// SendStreamingAsync runs SendStreamingWithContext in a new goroutine. The
+// first channel receives the response or the second the error, and both are
+// closed once SendStreamingWithContext returns.
 func (r *Request) SendStreamingAsync(ctx context.Context) (<-chan *StreamingResponse, <-chan error) {
 	respCh := make(chan *StreamingResponse, 1)
 	errCh := make(chan error, 1)

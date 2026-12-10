@@ -41,6 +41,8 @@ func (g *ProxyGuard) URL() string {
 	return goStringN(unsafe.Pointer(cell[0]), cell[1])
 }
 
+// MarkBad records a failure against the lease's proxy, as ProxyPool.MarkBad
+// does. It does nothing for a direct lease or a proxy from a dynamic provider.
 func (g *ProxyGuard) MarkBad() error {
 	if g == nil || g.ptr == 0 {
 		return ErrNilHandle
@@ -48,6 +50,8 @@ func (g *ProxyGuard) MarkBad() error {
 	return statusError(ffi_lk_proxy_guard_mark_bad(g.ptr), "proxy guard mark bad")
 }
 
+// Close ends the lease, so that its permit can serve another Acquire. Close may
+// be called more than once.
 func (g *ProxyGuard) Close() {
 	if g == nil {
 		return
@@ -199,6 +203,8 @@ func (p *ProxyPool) MarkBad(identity string) error {
 	return statusError(status, "proxy pool mark bad")
 }
 
+// MaxConcurrent returns how many leases the pool may have out at once, as
+// ProxyPoolBuilder.SetMaxProxies set it. It returns 0 if the pool is closed.
 func (p *ProxyPool) MaxConcurrent() uint {
 	ptr := p.loadPtr()
 	if ptr == 0 {
@@ -207,6 +213,7 @@ func (p *ProxyPool) MaxConcurrent() uint {
 	return uint(ffi_lk_proxy_pool_max_concurrent(ptr))
 }
 
+// Close frees the pool. Close may be called more than once.
 func (p *ProxyPool) Close() {
 	if p == nil {
 		return
@@ -255,6 +262,8 @@ type ProxyPoolBuilder struct {
 	firstErr error
 }
 
+// NewProxyPoolBuilder returns a ProxyPoolBuilder for a pool with no proxies
+// yet, round-robin rotation and up to 100 leases out at once.
 func NewProxyPoolBuilder() *ProxyPoolBuilder {
 	b := &ProxyPoolBuilder{ptr: ffi_lk_proxy_pool_builder_new()}
 	if b.ptr == 0 {
@@ -303,6 +312,8 @@ func (b *ProxyPoolBuilder) setStatus(status int32, action string) *ProxyPoolBuil
 	return b
 }
 
+// AddProxy adds the proxy at url to the pool's list. A pool with neither
+// proxies nor a provider hands out direct leases, whose URL is empty.
 func (b *ProxyPoolBuilder) AddProxy(url string) *ProxyPoolBuilder {
 	if !b.check() {
 		return b
@@ -314,6 +325,7 @@ func (b *ProxyPoolBuilder) AddProxy(url string) *ProxyPoolBuilder {
 	return b.setStatus(status, "proxy pool builder add proxy")
 }
 
+// AddProxies adds each proxy in urls, as AddProxy does.
 func (b *ProxyPoolBuilder) AddProxies(urls []string) *ProxyPoolBuilder {
 	if !b.check() {
 		return b
@@ -342,6 +354,9 @@ func (b *ProxyPoolBuilder) AddProxies(urls []string) *ProxyPoolBuilder {
 	return b.setStatus(status, "proxy pool builder add proxies")
 }
 
+// SetRotation sets the order in which the pool hands out the proxies of its
+// list; the default is RotationRoundRobin. It does not apply to a provider set
+// with SetProvider.
 func (b *ProxyPoolBuilder) SetRotation(strategy RotationStrategy) *ProxyPoolBuilder {
 	if !b.check() {
 		return b
@@ -349,6 +364,9 @@ func (b *ProxyPoolBuilder) SetRotation(strategy RotationStrategy) *ProxyPoolBuil
 	return b.setStatus(ffi_lk_proxy_pool_builder_set_rotation(b.ptr, int32(strategy)), "proxy pool builder set rotation")
 }
 
+// SetProxyBuffer has a background thread fetch up to capacity proxies from the
+// provider ahead of time, so that Acquire does not wait for one. It suits
+// providers that are slow to produce a proxy.
 func (b *ProxyPoolBuilder) SetProxyBuffer(capacity uint) *ProxyPoolBuilder {
 	if !b.check() {
 		return b
@@ -356,6 +374,11 @@ func (b *ProxyPoolBuilder) SetProxyBuffer(capacity uint) *ProxyPoolBuilder {
 	return b.setStatus(ffi_lk_proxy_pool_builder_set_proxy_buffer(b.ptr, uintptr(capacity)), "proxy pool builder set proxy buffer")
 }
 
+// SetHealthCheck has the pool test each proxy in its list every intervalMs
+// milliseconds by connecting through it to host:port, allowing timeoutMs
+// milliseconds for each test. A proxy that fails a test counts a failure toward
+// SetBadProxyConfig, and a cooling-down proxy that passes recovers early.
+// Proxies from a provider and MASQUE proxies are not tested.
 func (b *ProxyPoolBuilder) SetHealthCheck(host string, port uint16, intervalMs, timeoutMs uint64) *ProxyPoolBuilder {
 	if !b.check() {
 		return b
@@ -367,6 +390,8 @@ func (b *ProxyPoolBuilder) SetHealthCheck(host string, port uint16, intervalMs, 
 	return b.setStatus(status, "proxy pool builder set health check")
 }
 
+// SetProvider takes proxies from provider instead of from the list AddProxy
+// builds.
 func (b *ProxyPoolBuilder) SetProvider(provider ProxyProvider) *ProxyPoolBuilder {
 	if !b.check() {
 		return b
@@ -388,6 +413,13 @@ func (b *ProxyPoolBuilder) SetProvider(provider ProxyProvider) *ProxyPoolBuilder
 	return b.setStatus(status, "proxy pool builder set provider")
 }
 
+// SetBadProxyConfig sets when the pool stops using a proxy: after
+// failureThreshold failures within windowMs milliseconds the proxy cools down
+// for cooldownMs milliseconds, and after maxCooldowns cooldowns it is removed
+// for good, unless maxCooldowns is math.MaxUint32. The defaults are 3 failures
+// in 60 seconds, a 5-minute cooldown and 5 cooldowns. Failures come from
+// MarkBad and the health check, and only proxies from a list keep a failure
+// history.
 func (b *ProxyPoolBuilder) SetBadProxyConfig(failureThreshold uint32, windowMs, cooldownMs uint64, maxCooldowns uint32) *ProxyPoolBuilder {
 	if !b.check() {
 		return b
@@ -395,6 +427,8 @@ func (b *ProxyPoolBuilder) SetBadProxyConfig(failureThreshold uint32, windowMs, 
 	return b.setStatus(ffi_lk_proxy_pool_builder_set_bad_proxy_config(b.ptr, failureThreshold, windowMs, cooldownMs, maxCooldowns), "proxy pool builder set bad proxy config")
 }
 
+// SetMaxProxies caps the leases the pool has out at once; the default is 100.
+// Once the cap is reached, Acquire waits for a lease to be closed.
 func (b *ProxyPoolBuilder) SetMaxProxies(n uint) *ProxyPoolBuilder {
 	if !b.check() {
 		return b
@@ -402,6 +436,8 @@ func (b *ProxyPoolBuilder) SetMaxProxies(n uint) *ProxyPoolBuilder {
 	return b.setStatus(ffi_lk_proxy_pool_builder_set_max_proxies(b.ptr, uintptr(n)), "proxy pool builder set max proxies")
 }
 
+// Build creates the pool, or returns the first error a setter recorded. Either
+// way it releases the builder, which cannot be used again.
 func (b *ProxyPoolBuilder) Build() (*ProxyPool, error) {
 	if b == nil {
 		return nil, ErrNilHandle

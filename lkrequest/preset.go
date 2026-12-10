@@ -5,6 +5,8 @@ import (
 	"unsafe"
 )
 
+// ListPresetsJSON returns the names of the presets the loaded library knows, as
+// a JSON array of strings.
 func ListPresetsJSON() (string, error) {
 	cell := acquireFFIOutCell()
 	defer ffiOutCellPool.Put(cell)
@@ -16,6 +18,9 @@ func ListPresetsJSON() (string, error) {
 	return goCString(unsafe.Pointer(cell[0])), nil
 }
 
+// GetPresetDetailJSON describes the preset named name as a JSON object with the
+// members "name", "tls_profile", "h2_profile", "quic_profile", "header_order"
+// and "h3_header_order". An unknown name is an error.
 func GetPresetDetailJSON(name string) (string, error) {
 	cell := acquireFFIOutCell()
 	defer ffiOutCellPool.Put(cell)

@@ -5,12 +5,18 @@ import (
 	"sync"
 )
 
+// Multipart is a multipart/form-data body being built, to be passed to
+// Request.SetMultipart. Its methods return it so that calls can be chained; the
+// first one that fails records its error, later ones do nothing, and
+// Request.SetMultipart reports that error. A Multipart is not safe for
+// concurrent use.
 type Multipart struct {
 	ptr      uintptr
 	firstErr error
 	once     sync.Once
 }
 
+// NewMultipart returns an empty multipart body.
 func NewMultipart() *Multipart {
 	m := &Multipart{ptr: ffi_lk_multipart_new()}
 	if m.ptr == 0 {
@@ -46,6 +52,7 @@ func (m *Multipart) setStatus(status int32, action string) *Multipart {
 	return m
 }
 
+// AddText adds a form field name with the text value.
 func (m *Multipart) AddText(name, value string) *Multipart {
 	if !m.check() {
 		return m
@@ -63,6 +70,8 @@ func (m *Multipart) AddText(name, value string) *Multipart {
 	return m.setStatus(status, "multipart add text")
 }
 
+// AddFile adds a file field name holding a copy of data, sent with the file
+// name filename and the Content-Type contentType.
 func (m *Multipart) AddFile(name, filename, contentType string, data []byte) *Multipart {
 	if !m.check() {
 		return m
@@ -85,6 +94,8 @@ func (m *Multipart) AddFile(name, filename, contentType string, data []byte) *Mu
 	return m.setStatus(status, "multipart add file")
 }
 
+// Close frees the body, unless Request.SetMultipart has taken it over. Close
+// may be called more than once.
 func (m *Multipart) Close() {
 	if m == nil {
 		return

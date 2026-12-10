@@ -55,6 +55,9 @@ func (g *SessionPoolGuard) NewRequest(method, url string) (*Request, error) {
 	return newRequestFromPtr(outRequest, nil, method, url), nil
 }
 
+// Close returns the guard's session to the pool, or discards it if
+// SessionPool.MarkBad was called on the guard. Requests already created from
+// the guard keep working. Close may be called more than once.
 func (g *SessionPoolGuard) Close() {
 	if g == nil {
 		return
@@ -213,10 +216,14 @@ func (p *SessionPool) MarkBad(guard *SessionPoolGuard) error {
 
 // SessionPoolStats holds the pool's idle and max session counts.
 type SessionPoolStats struct {
+	// Idle is the number of sessions waiting in the pool to be acquired.
 	Idle uint
-	Max  uint
+	// Max is the most sessions the pool may hold.
+	Max uint
 }
 
+// Stats reports how many idle sessions the pool holds and how many sessions it
+// may hold.
 func (p *SessionPool) Stats() (SessionPoolStats, error) {
 	var stats SessionPoolStats
 	ptr := p.loadPtr()
@@ -238,6 +245,7 @@ func (p *SessionPool) Stats() (SessionPoolStats, error) {
 	return stats, nil
 }
 
+// Close frees the pool. Close may be called more than once.
 func (p *SessionPool) Close() {
 	if p == nil {
 		return
@@ -287,6 +295,9 @@ type SessionPoolBuilder struct {
 	client   *Client
 }
 
+// NewSessionPoolBuilder returns a SessionPoolBuilder for a pool of sessions
+// created from client, each going through a proxy of its own. A nil or closed
+// client makes Build fail with ErrNilHandle.
 func NewSessionPoolBuilder(client *Client) *SessionPoolBuilder {
 	b := &SessionPoolBuilder{client: client}
 	cp := client.loadPtr()
@@ -343,6 +354,8 @@ func (b *SessionPoolBuilder) setStatus(status int32, action string) *SessionPool
 	return b
 }
 
+// AddProxy adds the proxy at url to the pool's list. A pool with neither
+// proxies nor a provider creates sessions that connect directly.
 func (b *SessionPoolBuilder) AddProxy(url string) *SessionPoolBuilder {
 	if !b.check() {
 		return b
@@ -354,6 +367,7 @@ func (b *SessionPoolBuilder) AddProxy(url string) *SessionPoolBuilder {
 	return b.setStatus(status, "session pool builder add proxy")
 }
 
+// AddProxies adds each proxy in urls, as AddProxy does.
 func (b *SessionPoolBuilder) AddProxies(urls []string) *SessionPoolBuilder {
 	if !b.check() {
 		return b
@@ -382,6 +396,9 @@ func (b *SessionPoolBuilder) AddProxies(urls []string) *SessionPoolBuilder {
 	return b.setStatus(status, "session pool builder add proxies")
 }
 
+// SetRotation sets the order in which new sessions take proxies from the list;
+// the default is RotationRoundRobin. It does not apply to a provider set with
+// SetProvider.
 func (b *SessionPoolBuilder) SetRotation(strategy RotationStrategy) *SessionPoolBuilder {
 	if !b.check() {
 		return b
@@ -389,6 +406,9 @@ func (b *SessionPoolBuilder) SetRotation(strategy RotationStrategy) *SessionPool
 	return b.setStatus(ffi_lk_session_pool_builder_set_rotation(b.ptr, int32(strategy)), "session pool builder set rotation")
 }
 
+// SetProxyBuffer has a background thread fetch up to capacity proxies from the
+// provider ahead of time, so that a new session does not wait for one. It suits
+// providers that are slow to produce a proxy.
 func (b *SessionPoolBuilder) SetProxyBuffer(capacity uint) *SessionPoolBuilder {
 	if !b.check() {
 		return b
@@ -396,6 +416,7 @@ func (b *SessionPoolBuilder) SetProxyBuffer(capacity uint) *SessionPoolBuilder {
 	return b.setStatus(ffi_lk_session_pool_builder_set_proxy_buffer(b.ptr, uintptr(capacity)), "session pool builder set proxy buffer")
 }
 
+// SetMaxSessions caps the sessions the pool holds; the default is 100.
 func (b *SessionPoolBuilder) SetMaxSessions(n uint) *SessionPoolBuilder {
 	if !b.check() {
 		return b
@@ -403,6 +424,8 @@ func (b *SessionPoolBuilder) SetMaxSessions(n uint) *SessionPoolBuilder {
 	return b.setStatus(ffi_lk_session_pool_builder_set_max_sessions(b.ptr, uintptr(n)), "session pool builder set max sessions")
 }
 
+// SetIdleTimeout discards sessions left idle in the pool longer than ms
+// milliseconds; the default is 5 minutes.
 func (b *SessionPoolBuilder) SetIdleTimeout(ms uint64) *SessionPoolBuilder {
 	if !b.check() {
 		return b
@@ -410,6 +433,11 @@ func (b *SessionPoolBuilder) SetIdleTimeout(ms uint64) *SessionPoolBuilder {
 	return b.setStatus(ffi_lk_session_pool_builder_set_idle_timeout(b.ptr, ms), "session pool builder set idle timeout")
 }
 
+// SetHealthCheck has the pool test each proxy in its list every intervalMs
+// milliseconds by connecting through it to host:port, allowing timeoutMs
+// milliseconds for each test. A proxy that fails a test counts a failure toward
+// SetBadProxyConfig, and a cooling-down proxy that passes recovers early.
+// Proxies from a provider and MASQUE proxies are not tested.
 func (b *SessionPoolBuilder) SetHealthCheck(host string, port uint16, intervalMs, timeoutMs uint64) *SessionPoolBuilder {
 	if !b.check() {
 		return b
@@ -421,6 +449,8 @@ func (b *SessionPoolBuilder) SetHealthCheck(host string, port uint16, intervalMs
 	return b.setStatus(status, "session pool builder set health check")
 }
 
+// SetProvider takes proxies from provider instead of from the list AddProxy
+// builds.
 func (b *SessionPoolBuilder) SetProvider(provider ProxyProvider) *SessionPoolBuilder {
 	if !b.check() {
 		return b
@@ -442,6 +472,13 @@ func (b *SessionPoolBuilder) SetProvider(provider ProxyProvider) *SessionPoolBui
 	return b.setStatus(status, "session pool builder set provider")
 }
 
+// SetBadProxyConfig sets when the pool stops using a proxy: after
+// failureThreshold failures within windowMs milliseconds the proxy cools down
+// for cooldownMs milliseconds, and after maxCooldowns cooldowns it is removed
+// for good, unless maxCooldowns is math.MaxUint32. The defaults are 3 failures
+// in 60 seconds, a 5-minute cooldown and 5 cooldowns. Failures come from
+// MarkBad and the health check, and only proxies from a list keep a failure
+// history.
 func (b *SessionPoolBuilder) SetBadProxyConfig(failureThreshold uint32, windowMs, cooldownMs uint64, maxCooldowns uint32) *SessionPoolBuilder {
 	if !b.check() {
 		return b
@@ -449,6 +486,8 @@ func (b *SessionPoolBuilder) SetBadProxyConfig(failureThreshold uint32, windowMs
 	return b.setStatus(ffi_lk_session_pool_builder_set_bad_proxy_config(b.ptr, failureThreshold, windowMs, cooldownMs, maxCooldowns), "session pool builder set bad proxy config")
 }
 
+// Build creates the pool, or returns the first error a setter recorded. Either
+// way it releases the builder, which cannot be used again.
 func (b *SessionPoolBuilder) Build() (*SessionPool, error) {
 	if b == nil {
 		return nil, ErrNilHandle

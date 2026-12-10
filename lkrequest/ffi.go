@@ -376,6 +376,7 @@ var (
 	ffi_lk_client_builder_set_preset_json           func(builder uintptr, jsonPtr uintptr, jsonLen uintptr, outErr uintptr) int32
 	ffi_lk_client_builder_set_preset_file           func(builder uintptr, pathPtr uintptr, pathLen uintptr, outErr uintptr) int32
 	ffi_lk_preset_export_json                       func(namePtr uintptr, nameLen uintptr, outJSON uintptr, outJSONCapacity uintptr, outJSONLen uintptr, outErr uintptr) int32
+	ffi_lk_tls_profile_extract_json                 func(namePtr uintptr, nameLen uintptr, clientHelloPtr uintptr, clientHelloLen uintptr, outJSON uintptr, outJSONCapacity uintptr, outJSONLen uintptr, outErr uintptr) int32
 )
 
 // Response read-idle timeout and setters that remove a deadline.

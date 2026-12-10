@@ -2,6 +2,28 @@
 
 All important changes to this project will be documented in this file.
 
+## lkrequest-go 0.3.1
+
+Updates the bundled `lkrequest-ffi` native engine to 0.3.1, adds the Chrome 159 preset, and binds
+`ExtractTLSProfileJSON`, which turns a captured ClientHello into an editable TLS profile. The native
+surface grew by one symbol and changed none. The project is now licensed under Apache-2.0, and its
+whole API is documented.
+
+### 🚀 Features
+
+- **Chrome 159 Preset** — `SetPreset("chrome_159")` / `NewClient("chrome_159")`, captured from Chrome 159.0.8154.59 (Windows, December 2026). Every layer matches Chrome 158, the sorted order of its 28 trust-anchor identifiers included. Header values stay yours to set, so pair it with the `Chrome/159` User-Agent and `sec-ch-ua` that go with it. The default preset remains `chrome_155`.
+- **TLS Profiles From Captured ClientHellos** — `ExtractTLSProfileJSON(name, clientHello)` reads one ClientHello, the handshake message or the complete TLS records carrying it, and returns JSON holding the editable `profile`, the `observed` fields with each extension's raw payload in the order sent, and `requires_review` notes on what a single capture cannot establish, such as extension shuffling, padding, ECH and session resumption. `ClientBuilder.SetTLSProfileJSON` loads the `profile`, edited or not, in place of a preset's TLS layer. Only the TLS layer is extracted, and the profile is not a byte-for-byte copy of the capture. `FeatureSupported("tls-profile-extraction")` reports the feature.
+
+### 🐞 Fixes
+
+- **`NewSessionWithConfig` Accepts an Empty Proxy** — `NewSessionWithConfig(client, "", maxRedirects)` failed with `ErrInvalidConfig` (`invalid proxy URL ''`) instead of creating a session without a proxy. An empty proxy now means none, as with `NewSession`.
+- **Chrome HTTP/2 Header Compression Matches Chromium** — Chrome presets inserted a pseudo-header missing from the HPACK tables, such as a `:path` other than `/`, into the dynamic table. Like Chromium, they now send it without indexing, `:authority` excepted, so HEADERS frames encode as the browser's do.
+- **Dependency Security Updates** — the native engine moves to cookie 0.18.3, url 2.5.9, hpke 0.15.2 and serde_json 1.0.157, addressing RustSec findings in those dependency paths.
+
+### 📝 Documentation
+
+- **Apache-2.0 License and a Complete API Reference** — the project is licensed under Apache-2.0, with `LICENSE` and `NOTICE` files, and every exported identifier now has a doc comment, so the reference on pkg.go.dev covers the whole API, starting from a package overview.
+
 ## lkrequest-go 0.3.0
 
 Updates the bundled `lkrequest-ffi` native engine to 0.3.0, adds the Chrome 158 preset, and binds

@@ -40,29 +40,47 @@ func recoverCallbackPanic(name string, result *uintptr, status uintptr) {
 type LogLevel int32
 
 const (
+	// LogLevelTrace is the most detailed level.
 	LogLevelTrace LogLevel = 0
+	// LogLevelDebug is for debugging details.
 	LogLevelDebug LogLevel = 1
-	LogLevelInfo  LogLevel = 2
-	LogLevelWarn  LogLevel = 3
+	// LogLevelInfo is for routine events.
+	LogLevelInfo LogLevel = 2
+	// LogLevelWarn is for problems the library works around.
+	LogLevelWarn LogLevel = 3
+	// LogLevelError is for failures.
 	LogLevelError LogLevel = 4
 )
 
 // ProxyProvider supplies proxy URLs on demand for ProxyPoolBuilder / SessionPoolBuilder.
 // Implementations must return quickly and avoid blocking I/O.
 type ProxyProvider interface {
+	// NextProxy returns the URL of the next proxy to use, or ok false if there
+	// is none.
 	NextProxy() (url string, ok bool)
+	// Len returns how many distinct proxies the provider has: the length of a
+	// fixed list, or 1 for a provider that makes up a new proxy each time.
 	Len() uint
+	// IsDynamic reports whether NextProxy makes up a new proxy each time, such
+	// as a new session of a rotating proxy service. A pool keeps no failure
+	// history and runs no health checks for such proxies.
 	IsDynamic() bool
 }
 
 // ProxyProviderFuncs is a function-based ProxyProvider helper.
 type ProxyProviderFuncs struct {
+	// NextProxyFunc implements NextProxy.
 	NextProxyFunc func() (string, bool)
-	LenFunc       func() uint
+	// LenFunc implements Len.
+	LenFunc func() uint
+	// IsDynamicFunc implements IsDynamic.
 	IsDynamicFunc func() bool
-	DestroyFunc   func()
+	// DestroyFunc, if set, is called once the pool no longer needs the
+	// provider.
+	DestroyFunc func()
 }
 
+// NextProxy calls NextProxyFunc, or returns "" and false if it is nil.
 func (p ProxyProviderFuncs) NextProxy() (string, bool) {
 	if p.NextProxyFunc == nil {
 		return "", false
@@ -70,6 +88,7 @@ func (p ProxyProviderFuncs) NextProxy() (string, bool) {
 	return p.NextProxyFunc()
 }
 
+// Len calls LenFunc, or returns 0 if it is nil.
 func (p ProxyProviderFuncs) Len() uint {
 	if p.LenFunc == nil {
 		return 0
@@ -77,6 +96,7 @@ func (p ProxyProviderFuncs) Len() uint {
 	return p.LenFunc()
 }
 
+// IsDynamic calls IsDynamicFunc, or returns false if it is nil.
 func (p ProxyProviderFuncs) IsDynamic() bool {
 	if p.IsDynamicFunc == nil {
 		return false
@@ -84,6 +104,7 @@ func (p ProxyProviderFuncs) IsDynamic() bool {
 	return p.IsDynamicFunc()
 }
 
+// Destroy calls DestroyFunc if it is set.
 func (p ProxyProviderFuncs) Destroy() {
 	if p.DestroyFunc != nil {
 		p.DestroyFunc()
@@ -218,6 +239,12 @@ func nextCallbackContext() uintptr {
 	return nextCallbackContextID.Add(1)
 }
 
+// InitLogCallback passes each log event of the library at minLevel or above to
+// callback, with its level, its target (the module that logged it) and its
+// message. callback runs on the library's threads, possibly on several at once,
+// so it must be safe for concurrent use and return quickly. Logging is set up
+// once per process: a later call to InitLogCallback or InitLog returns
+// ErrLogAlreadyInitialized.
 func InitLogCallback(callback func(level LogLevel, target, message string), minLevel LogLevel) error {
 	if callback == nil {
 		return fmt.Errorf("lk: log callback is nil")

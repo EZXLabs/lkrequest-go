@@ -7,11 +7,19 @@ import (
 	"unsafe"
 )
 
+// Client holds what the requests of its sessions share: the fingerprint, TLS
+// settings, timeouts and resource limits. Create one with NewClient,
+// NewDefaultClient or a ClientBuilder, and create sessions from it. A Client is
+// safe for concurrent use.
 type Client struct {
 	ptr  uintptr
 	once sync.Once
 }
 
+// ClientBuilder configures a Client before it is created. Each setter returns
+// the builder so that calls can be chained. The first setter that fails records
+// its error and later setters do nothing; Build then returns that error. Build
+// releases the builder, which cannot be used again.
 type ClientBuilder struct {
 	ptr      uintptr
 	firstErr error
@@ -34,6 +42,9 @@ func (c *Client) loadPtr() uintptr {
 	return atomic.LoadUintptr(&c.ptr)
 }
 
+// NewClient creates a client with the fingerprint preset named preset, such as
+// "chrome_158", and the library's defaults for everything else. ListPresetsJSON
+// lists the names the loaded library knows; an unknown name is an error.
 func NewClient(preset string) (*Client, error) {
 	cell := acquireFFIOutCell()
 	defer ffiOutCellPool.Put(cell)
@@ -59,6 +70,8 @@ func NewClient(preset string) (*Client, error) {
 	return newClientFromPtr(outClient), nil
 }
 
+// NewDefaultClient creates a client with the library's defaults, the default
+// fingerprint preset included.
 func NewDefaultClient() (*Client, error) {
 	cell := acquireFFIOutCell()
 	defer ffiOutCellPool.Put(cell)
@@ -84,6 +97,9 @@ func NewDefaultClient() (*Client, error) {
 	return newClientFromPtr(outClient), nil
 }
 
+// Clone returns another handle to the same client. Both share the client's
+// configuration and state, and each is closed on its own. It returns nil if c
+// is closed.
 func (c *Client) Clone() *Client {
 	p := c.loadPtr()
 	if p == 0 {
@@ -95,6 +111,10 @@ func (c *Client) Clone() *Client {
 	return clone
 }
 
+// FingerprintInfoJSON describes the fingerprint the client uses as a JSON
+// object with one member per layer: "tls", "h2", "quic", "quic_tls" and "tcp",
+// the last null unless a TCP fingerprint is set. It also reports the TLS
+// session cache settings under "tls_session_cache".
 func (c *Client) FingerprintInfoJSON() (string, error) {
 	// Deferred rather than placed after the FFI call: the JSON pointer below is
 	// borrowed from the client handle and is only read by goStringN at the very
@@ -129,6 +149,9 @@ func (c *Client) FingerprintInfoJSON() (string, error) {
 	return goStringN(outJSONPtr, outJSONLen), nil
 }
 
+// Close frees the client handle. Sessions created from the client keep working,
+// as each holds its own reference to the client's state. Close may be called
+// more than once.
 func (c *Client) Close() {
 	if c == nil {
 		return
@@ -143,6 +166,8 @@ func (c *Client) Close() {
 	})
 }
 
+// NewClientBuilder returns a ClientBuilder that starts from the library's
+// defaults.
 func NewClientBuilder() *ClientBuilder {
 	builder := &ClientBuilder{ptr: ffi_lk_client_builder_new()}
 	if builder.ptr == 0 {
@@ -191,6 +216,10 @@ func (b *ClientBuilder) setStatus(status int32, action string) *ClientBuilder {
 	return b
 }
 
+// SetPreset selects the fingerprint preset named name, such as "chrome_158". A
+// preset sets the TLS and HTTP/2 fingerprints, the QUIC one if it has one, and
+// the header and cookie order. It drops a bundle loaded by SetPresetJSON or
+// SetPresetFile. An unknown name is an error.
 func (b *ClientBuilder) SetPreset(name string) *ClientBuilder {
 	if !b.check() {
 		return b
@@ -202,6 +231,9 @@ func (b *ClientBuilder) SetPreset(name string) *ClientBuilder {
 	return b.setStatus(status, "client builder set preset")
 }
 
+// SetH2Preset takes the HTTP/2 fingerprint from the preset named name instead
+// of from the client's preset. SetH2ProfileJSON overrides it. An unknown name
+// is an error.
 func (b *ClientBuilder) SetH2Preset(name string) *ClientBuilder {
 	if !b.check() {
 		return b
@@ -213,6 +245,8 @@ func (b *ClientBuilder) SetH2Preset(name string) *ClientBuilder {
 	return b.setStatus(status, "client builder set h2 preset")
 }
 
+// SetVerify turns verification of server certificates on or off; it is on by
+// default. Turning it off is insecure and meant for testing only.
 func (b *ClientBuilder) SetVerify(enabled bool) *ClientBuilder {
 	if !b.check() {
 		return b
@@ -223,6 +257,9 @@ func (b *ClientBuilder) SetVerify(enabled bool) *ClientBuilder {
 	)
 }
 
+// SetTimeoutDNS limits, in milliseconds, each address or HTTPS-record lookup of
+// the built-in resolvers; the default is 5 seconds. A resolver set with
+// SetDNSResolver is not cut short. DisableTimeoutDNS removes the limit.
 func (b *ClientBuilder) SetTimeoutDNS(ms uint64) *ClientBuilder {
 	if !b.check() {
 		return b
@@ -230,6 +267,9 @@ func (b *ClientBuilder) SetTimeoutDNS(ms uint64) *ClientBuilder {
 	return b.setStatus(ffi_lk_client_builder_set_timeout_dns(b.ptr, ms), "client builder set timeout dns")
 }
 
+// SetTimeoutTCPConnect limits, in milliseconds, opening a TCP connection,
+// including one to a proxy; the default is 10 seconds. DisableTimeoutTCPConnect
+// removes the limit.
 func (b *ClientBuilder) SetTimeoutTCPConnect(ms uint64) *ClientBuilder {
 	if !b.check() {
 		return b
@@ -240,6 +280,8 @@ func (b *ClientBuilder) SetTimeoutTCPConnect(ms uint64) *ClientBuilder {
 	)
 }
 
+// SetTimeoutTLSHandshake limits, in milliseconds, the TLS handshake; the
+// default is 10 seconds. DisableTimeoutTLSHandshake removes the limit.
 func (b *ClientBuilder) SetTimeoutTLSHandshake(ms uint64) *ClientBuilder {
 	if !b.check() {
 		return b
@@ -250,6 +292,9 @@ func (b *ClientBuilder) SetTimeoutTLSHandshake(ms uint64) *ClientBuilder {
 	)
 }
 
+// SetTimeoutTTFB limits, in milliseconds, sending a request and receiving the
+// whole response header; the default is 30 seconds. Despite its name it is not
+// limited to the first byte. DisableTimeoutTTFB removes the limit.
 func (b *ClientBuilder) SetTimeoutTTFB(ms uint64) *ClientBuilder {
 	if !b.check() {
 		return b
@@ -257,6 +302,12 @@ func (b *ClientBuilder) SetTimeoutTTFB(ms uint64) *ClientBuilder {
 	return b.setStatus(ffi_lk_client_builder_set_timeout_ttfb(b.ptr, ms), "client builder set timeout ttfb")
 }
 
+// SetTimeoutTotal limits, in milliseconds, a whole request: connecting,
+// uploading, redirects, retries and their waits, and reading the body,
+// streaming bodies included. The default is 120 seconds. The phase timeouts
+// still apply within it, and Request.SetTimeout overrides it for one request.
+// Zero times out at once; DisableTimeoutTotal removes the limit, as server-sent
+// events and other long-lived streams need.
 func (b *ClientBuilder) SetTimeoutTotal(ms uint64) *ClientBuilder {
 	if !b.check() {
 		return b
@@ -264,6 +315,8 @@ func (b *ClientBuilder) SetTimeoutTotal(ms uint64) *ClientBuilder {
 	return b.setStatus(ffi_lk_client_builder_set_timeout_total(b.ptr, ms), "client builder set timeout total")
 }
 
+// AddDefaultHeader adds a header that every request of the client's sessions
+// sends.
 func (b *ClientBuilder) AddDefaultHeader(name, value string) *ClientBuilder {
 	if !b.check() {
 		return b
@@ -283,6 +336,10 @@ func (b *ClientBuilder) AddDefaultHeader(name, value string) *ClientBuilder {
 	return b.setStatus(status, "client builder add default header")
 }
 
+// AddHeaderOrder appends name to the order in which requests send their
+// headers. Headers in the order go first, in that order, and the others follow.
+// Once a name is added, the names added replace the preset's order. Sessions
+// and requests can set their own order.
 func (b *ClientBuilder) AddHeaderOrder(name string) *ClientBuilder {
 	if !b.check() {
 		return b
@@ -294,6 +351,8 @@ func (b *ClientBuilder) AddHeaderOrder(name string) *ClientBuilder {
 	return b.setStatus(status, "client builder add header order")
 }
 
+// AddH3HeaderOrder is AddHeaderOrder for HTTP/3 requests, which can send their
+// headers in an order of their own.
 func (b *ClientBuilder) AddH3HeaderOrder(name string) *ClientBuilder {
 	if !b.check() {
 		return b
@@ -305,6 +364,9 @@ func (b *ClientBuilder) AddH3HeaderOrder(name string) *ClientBuilder {
 	return b.setStatus(status, "client builder add h3 header order")
 }
 
+// AddCookieOrder appends name to the order of cookies in the Cookie header.
+// Cookies in the order go first, in that order, and the others follow. Once a
+// name is added, the names added replace the preset's order.
 func (b *ClientBuilder) AddCookieOrder(name string) *ClientBuilder {
 	if !b.check() {
 		return b
@@ -316,6 +378,10 @@ func (b *ClientBuilder) AddCookieOrder(name string) *ClientBuilder {
 	return b.setStatus(status, "client builder add cookie order")
 }
 
+// AddCACertFile trusts the CA certificates in the file at path as well as the
+// built-in roots. The file holds one or more PEM certificates or a single DER
+// certificate, and is read when AddCACertFile is called. It can be called
+// repeatedly.
 func (b *ClientBuilder) AddCACertFile(path string) *ClientBuilder {
 	if !b.check() {
 		return b
@@ -327,6 +393,9 @@ func (b *ClientBuilder) AddCACertFile(path string) *ClientBuilder {
 	return b.setStatus(status, "client builder add ca cert file")
 }
 
+// AddCACertMemory trusts the CA certificates in data, one or more PEM
+// certificates or a single DER certificate, as well as the built-in roots. It
+// can be called repeatedly.
 func (b *ClientBuilder) AddCACertMemory(data []byte) *ClientBuilder {
 	if !b.check() {
 		return b
@@ -337,6 +406,10 @@ func (b *ClientBuilder) AddCACertMemory(data []byte) *ClientBuilder {
 	return b.setStatus(status, "client builder add ca cert memory")
 }
 
+// SetECHConfig sets the ECHConfigList, in its raw form as a DNS HTTPS record
+// carries it, that the TLS connections of the client's sessions use for
+// Encrypted Client Hello. SessionBuilder.SetECHConfig overrides it for a
+// session.
 func (b *ClientBuilder) SetECHConfig(data []byte) *ClientBuilder {
 	if !b.check() {
 		return b
@@ -347,6 +420,11 @@ func (b *ClientBuilder) SetECHConfig(data []byte) *ClientBuilder {
 	return b.setStatus(status, "client builder set ech config")
 }
 
+// SetMaxOutstandingOps caps the asynchronous operations the client may have in
+// progress at once; the default is 4096. Sends with a context, such as
+// SendWithContext and SendAsync, count while they run, and so does
+// SessionPool.AcquireAsync. One over the cap fails with
+// ErrResourceLimitExceeded.
 func (b *ClientBuilder) SetMaxOutstandingOps(n uint) *ClientBuilder {
 	if !b.check() {
 		return b
@@ -357,6 +435,8 @@ func (b *ClientBuilder) SetMaxOutstandingOps(n uint) *ClientBuilder {
 	)
 }
 
+// SetMaxResponseBodySize limits, in bytes, the body of a response; the default
+// is 100 MiB.
 func (b *ClientBuilder) SetMaxResponseBodySize(n uint) *ClientBuilder {
 	if !b.check() {
 		return b
@@ -367,6 +447,8 @@ func (b *ClientBuilder) SetMaxResponseBodySize(n uint) *ClientBuilder {
 	)
 }
 
+// SetMaxHeaderCount limits the number of headers in a response; the default is
+// 256.
 func (b *ClientBuilder) SetMaxHeaderCount(n uint) *ClientBuilder {
 	if !b.check() {
 		return b
@@ -377,6 +459,8 @@ func (b *ClientBuilder) SetMaxHeaderCount(n uint) *ClientBuilder {
 	)
 }
 
+// SetMaxHeaderSize limits, in bytes, a single response header; the default is
+// 16 KiB.
 func (b *ClientBuilder) SetMaxHeaderSize(n uint) *ClientBuilder {
 	if !b.check() {
 		return b
@@ -387,6 +471,8 @@ func (b *ClientBuilder) SetMaxHeaderSize(n uint) *ClientBuilder {
 	)
 }
 
+// SetMaxHeadersTotalSize limits, in bytes, all the headers of a response
+// together; the default is 1 MiB.
 func (b *ClientBuilder) SetMaxHeadersTotalSize(n uint) *ClientBuilder {
 	if !b.check() {
 		return b
@@ -397,6 +483,9 @@ func (b *ClientBuilder) SetMaxHeadersTotalSize(n uint) *ClientBuilder {
 	)
 }
 
+// SetMinTransferRate aborts a connection whose transfer rate stays below
+// bytesPerSec bytes per second for windowMs milliseconds, which guards against
+// peers that send slowly on purpose. It is off by default.
 func (b *ClientBuilder) SetMinTransferRate(bytesPerSec uint, windowMs uint64) *ClientBuilder {
 	if !b.check() {
 		return b
@@ -407,6 +496,9 @@ func (b *ClientBuilder) SetMinTransferRate(bytesPerSec uint, windowMs uint64) *C
 	)
 }
 
+// SetMaxConnectionsPerSession caps the connections each session of the client
+// keeps; there is no cap by default. SessionBuilder.SetMaxConnections overrides
+// it for a session.
 func (b *ClientBuilder) SetMaxConnectionsPerSession(n uint) *ClientBuilder {
 	if !b.check() {
 		return b
@@ -417,6 +509,11 @@ func (b *ClientBuilder) SetMaxConnectionsPerSession(n uint) *ClientBuilder {
 	)
 }
 
+// SetTCPFingerprintJA4T adjusts the socket options of new direct TCP
+// connections toward the JA4T fingerprint ja4t before they connect. The kernel
+// still builds the SYN, so a full match is not guaranteed: the window size and
+// scale only shape the receive buffer, and the MSS applies on Linux only. An
+// invalid ja4t makes Build fail.
 func (b *ClientBuilder) SetTCPFingerprintJA4T(ja4t string) *ClientBuilder {
 	if !b.check() {
 		return b
@@ -428,6 +525,10 @@ func (b *ClientBuilder) SetTCPFingerprintJA4T(ja4t string) *ClientBuilder {
 	return b.setStatus(status, "client builder set tcp fingerprint ja4t")
 }
 
+// SetKeylogFile writes the TLS secrets of the client's connections to the file
+// at path in the SSLKEYLOGFILE format, with which Wireshark decrypts captured
+// traffic. Anyone who has the file can read that traffic, so use it for
+// debugging only. Build fails if the file cannot be opened.
 func (b *ClientBuilder) SetKeylogFile(path string) *ClientBuilder {
 	if !b.check() {
 		return b
@@ -439,6 +540,8 @@ func (b *ClientBuilder) SetKeylogFile(path string) *ClientBuilder {
 	return b.setStatus(status, "client builder set keylog file")
 }
 
+// SetFallbackH2ToH1 lets a request fall back to HTTP/1.1 when setting up HTTP/2
+// fails after the server chose it; it is off by default.
 func (b *ClientBuilder) SetFallbackH2ToH1(enabled bool) *ClientBuilder {
 	if !b.check() {
 		return b
@@ -449,6 +552,9 @@ func (b *ClientBuilder) SetFallbackH2ToH1(enabled bool) *ClientBuilder {
 	)
 }
 
+// SetFallbackProxyToDirect lets a request connect directly when its proxy
+// fails, which reveals the client's own address; it is off by default. MASQUE
+// proxies never fall back: their routes fail instead.
 func (b *ClientBuilder) SetFallbackProxyToDirect(enabled bool) *ClientBuilder {
 	if !b.check() {
 		return b
@@ -459,6 +565,11 @@ func (b *ClientBuilder) SetFallbackProxyToDirect(enabled bool) *ClientBuilder {
 	)
 }
 
+// SetRetryOnConnectionClose lets a request be sent again on a new connection
+// when its pooled connection closed before the request was answered, and allows
+// QUIC 0-RTT replay; it is off by default. Requests that are not safe to replay
+// are still not sent again, and SetExtraHTTPAttemptLimit caps how often a
+// request is.
 func (b *ClientBuilder) SetRetryOnConnectionClose(enabled bool) *ClientBuilder {
 	if !b.check() {
 		return b
@@ -469,6 +580,9 @@ func (b *ClientBuilder) SetRetryOnConnectionClose(enabled bool) *ClientBuilder {
 	)
 }
 
+// SetDNS selects a built-in resolver, such as the system's or a public DNS
+// service. SetDNS, SetDNSCustom and SetDNSResolver replace one another: the
+// last call wins.
 func (b *ClientBuilder) SetDNS(config DnsConfig) *ClientBuilder {
 	if !b.check() {
 		return b
@@ -479,6 +593,9 @@ func (b *ClientBuilder) SetDNS(config DnsConfig) *ClientBuilder {
 	)
 }
 
+// SetDNSCustom sends DNS queries to the server at addr, an IP address and port
+// such as "8.8.8.8:53". SetDNS, SetDNSCustom and SetDNSResolver replace one
+// another: the last call wins. An invalid addr is an error.
 func (b *ClientBuilder) SetDNSCustom(addr string) *ClientBuilder {
 	if !b.check() {
 		return b
@@ -490,6 +607,8 @@ func (b *ClientBuilder) SetDNSCustom(addr string) *ClientBuilder {
 	return b.setStatus(status, "client builder set dns custom")
 }
 
+// SetUseNativeCerts chooses whether the client trusts the operating system's
+// certificate store as well as the built-in roots; it does by default.
 func (b *ClientBuilder) SetUseNativeCerts(enabled bool) *ClientBuilder {
 	if !b.check() {
 		return b
@@ -611,6 +730,8 @@ func (b *ClientBuilder) SetHTTP1TitleCaseHeaders(enabled bool) *ClientBuilder {
 	)
 }
 
+// Build creates the client, or returns the first error a setter recorded.
+// Either way it releases the builder, which cannot be used again.
 func (b *ClientBuilder) Build() (*Client, error) {
 	if b == nil {
 		return nil, ErrNilHandle

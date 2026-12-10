@@ -17,6 +17,8 @@ import (
 // socket-address strings such as "127.0.0.1:443" or "[2606:4700:4700::1111]:443".
 // Returning an error (or no addresses) is treated as a resolution failure.
 type DNSResolver interface {
+	// Resolve returns the addresses of host as socket addresses with port, such
+	// as "127.0.0.1:443".
 	Resolve(host string, port uint16) ([]string, error)
 }
 
@@ -24,6 +26,8 @@ type DNSResolver interface {
 // HTTPS/SVCB record lookups used for HTTP/3 discovery. LookupHTTPS returns a
 // JSON value matching lkrequest's HttpsRecord, or "" for "no HTTPS record".
 type HTTPSLookuper interface {
+	// LookupHTTPS returns the HTTPS record of host as JSON, or "" if host has
+	// none.
 	LookupHTTPS(host string) (record string, err error)
 }
 

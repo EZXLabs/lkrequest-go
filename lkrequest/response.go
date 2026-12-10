@@ -64,10 +64,14 @@ func (b *responseBody) release() {
 	b.cached = nil
 }
 
+// Response is a response whose body has been read in full, as Request.Send
+// returns it. Its accessors return zero values once it is closed. Close it when
+// done.
 type Response struct {
-	ptr           uintptr
-	once          sync.Once
-	body          *responseBody
+	ptr  uintptr
+	once sync.Once
+	body *responseBody
+	// UnmarshalJSON decodes the body as JSON into v, as json.Unmarshal does.
 	UnmarshalJSON func(v any) error
 }
 
@@ -86,6 +90,7 @@ func newResponseFromPtr(ptr uintptr) *Response {
 	return resp
 }
 
+// StatusCode returns the HTTP status code, or 0 if r is closed.
 func (r *Response) StatusCode() int {
 	if r == nil || r.ptr == 0 {
 		return 0
@@ -93,6 +98,8 @@ func (r *Response) StatusCode() int {
 	return int(ffi_lk_response_status(r.ptr))
 }
 
+// Version returns the HTTP version of the response, or HttpVersionUnknown if it
+// is not known.
 func (r *Response) Version() HttpVersion {
 	if r == nil || r.ptr == 0 {
 		return HttpVersionUnknown
@@ -107,6 +114,8 @@ func (r *Response) Version() HttpVersion {
 	return HttpVersion(int32(uint32(cell[0])))
 }
 
+// URL returns the URL the response came from, which after redirects is the last
+// one followed.
 func (r *Response) URL() string {
 	defer runtime.KeepAlive(r)
 	if r == nil || r.ptr == 0 {
@@ -122,6 +131,8 @@ func (r *Response) URL() string {
 	return goStringN(unsafe.Pointer(cell[0]), cell[1])
 }
 
+// HeaderCount returns the number of response headers, counting each value of a
+// repeated header.
 func (r *Response) HeaderCount() int {
 	if r == nil || r.ptr == 0 {
 		return 0
@@ -129,6 +140,9 @@ func (r *Response) HeaderCount() int {
 	return int(ffi_lk_response_header_count(r.ptr))
 }
 
+// HeaderAt returns the name, in lowercase, and the value of the header at
+// index, from 0 to HeaderCount()-1, or two empty strings if index is out of
+// range. The values of a repeated header sit next to each other.
 func (r *Response) HeaderAt(index int) (name, value string) {
 	defer runtime.KeepAlive(r)
 	if r == nil || r.ptr == 0 || index < 0 {
@@ -158,6 +172,8 @@ func (r *Response) HeaderAt(index int) (name, value string) {
 	return goStringN(unsafe.Pointer(cell[0]), cell[1]), goStringN(unsafe.Pointer(cell[2]), cell[3])
 }
 
+// Header returns the first value of the header name, matched without regard to
+// case, or "" if the response has none.
 func (r *Response) Header(name string) string {
 	defer runtime.KeepAlive(r)
 	if r == nil || r.ptr == 0 {
@@ -188,6 +204,7 @@ func (r *Response) Header(name string) string {
 	return goStringN(valuePtr, valueLen)
 }
 
+// Headers returns all response headers as an http.Header.
 func (r *Response) Headers() http.Header {
 	headers := make(http.Header, r.HeaderCount())
 	for i := 0; i < r.HeaderCount(); i++ {
@@ -200,6 +217,9 @@ func (r *Response) Headers() http.Header {
 	return headers
 }
 
+// Body returns the response body, decompressed unless Request.SetAutoDecompress
+// turned that off. Every call returns the same slice, so copy it before
+// changing it. Body returns nil once r is closed.
 func (r *Response) Body() []byte {
 	if r == nil {
 		return nil
@@ -207,14 +227,20 @@ func (r *Response) Body() []byte {
 	return r.body.get()
 }
 
+// Bytes is Body.
 func (r *Response) Bytes() []byte {
 	return r.Body()
 }
 
+// String returns the body as a string, without checking that it is valid UTF-8;
+// Text does check.
 func (r *Response) String() string {
 	return string(r.Body())
 }
 
+// ContentLength returns the value of the Content-Length header, or -1 if the
+// response has none. A decompressed body can be longer. It returns 0 if r is
+// closed.
 func (r *Response) ContentLength() int64 {
 	if r == nil || r.ptr == 0 {
 		return 0
@@ -222,6 +248,10 @@ func (r *Response) ContentLength() int64 {
 	return ffi_lk_response_content_length(r.ptr)
 }
 
+// DiagnosticsJSON describes how the request went as a JSON object: the time
+// each phase took in milliseconds ("dns_ms", "tcp_ms", "tls_ms", "quic_ms",
+// "ttfb_ms" and "total_ms"), the remote address, the protocol and TLS cipher
+// suite used and the trust anchor outcome.
 func (r *Response) DiagnosticsJSON() string {
 	defer runtime.KeepAlive(r)
 	if r == nil || r.ptr == 0 {
@@ -237,6 +267,7 @@ func (r *Response) DiagnosticsJSON() string {
 	return goCString(unsafe.Pointer(cell[0]))
 }
 
+// Text returns the body as a string, with an error if it is not valid UTF-8.
 func (r *Response) Text() (string, error) {
 	defer runtime.KeepAlive(r)
 	if r == nil || r.ptr == 0 {
@@ -255,6 +286,8 @@ func (r *Response) Text() (string, error) {
 	return goStringN(unsafe.Pointer(cell[0]), cell[1]), nil
 }
 
+// ErrorForStatus returns an *LkError with code ErrStatus if the status code is
+// 4xx or 5xx, and nil otherwise.
 func (r *Response) ErrorForStatus() error {
 	if r == nil || r.ptr == 0 {
 		return ErrNilHandle
@@ -266,6 +299,7 @@ func (r *Response) ErrorForStatus() error {
 	return extractError(cell[0])
 }
 
+// CookieCount returns the number of Set-Cookie headers in the response.
 func (r *Response) CookieCount() int {
 	if r == nil || r.ptr == 0 {
 		return 0
@@ -293,6 +327,8 @@ func (r *Response) Cookies() []Cookie {
 	return cookies
 }
 
+// CookieAt returns the name and value of the response Set-Cookie at index, in
+// wire order, or two empty strings if index is out of range.
 func (r *Response) CookieAt(index int) (name, value string) {
 	defer runtime.KeepAlive(r)
 	if r == nil || r.ptr == 0 || index < 0 {
@@ -356,6 +392,7 @@ func (r *Response) CookieValueAt(index int) string {
 	return goStringN(unsafe.Pointer(cell[0]), cell[1])
 }
 
+// WasRedirected reports whether the request followed at least one redirect.
 func (r *Response) WasRedirected() bool {
 	if r == nil || r.ptr == 0 {
 		return false
@@ -363,6 +400,7 @@ func (r *Response) WasRedirected() bool {
 	return ffiBool(ffi_lk_response_was_redirected(r.ptr))
 }
 
+// RedirectCount returns the number of redirects the request followed.
 func (r *Response) RedirectCount() int {
 	if r == nil || r.ptr == 0 {
 		return 0
@@ -390,6 +428,9 @@ func (r *Response) Redirects() []Redirect {
 	return hops
 }
 
+// RedirectAt returns the URL that answered with the redirect at index, oldest
+// first, together with its status code, or "" and 0 if index is out of range.
+// URL returns where the redirects led.
 func (r *Response) RedirectAt(index int) (url string, status int) {
 	defer runtime.KeepAlive(r)
 	if r == nil || r.ptr == 0 || index < 0 {
@@ -429,6 +470,7 @@ func (r *Response) RedirectStatusAt(index int) int {
 	return int(ffi_lk_response_redirect_status_at(r.ptr, uintptr(index)))
 }
 
+// Close frees the response. Close may be called more than once.
 func (r *Response) Close() {
 	if r == nil {
 		return

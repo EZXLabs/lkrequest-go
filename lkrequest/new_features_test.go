@@ -102,6 +102,54 @@ func TestNewSessionWithConfig(t *testing.T) {
 	t.Cleanup(session.Close)
 }
 
+// TestNewSessionWithConfigWithoutProxy checks that an empty proxy means none:
+// the session reaches a local server directly and, with maxRedirects 1,
+// follows one redirect and fails on a second with ErrTooManyRedirects.
+func TestNewSessionWithConfigWithoutProxy(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/twice", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/once", http.StatusFound)
+	})
+	mux.HandleFunc("/once", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/arrived", http.StatusFound)
+	})
+	mux.HandleFunc("/arrived", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, "arrived")
+	})
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+
+	client, err := newBuilderClient()
+	if err != nil {
+		t.Fatalf("newBuilderClient() error = %v", err)
+	}
+	t.Cleanup(client.Close)
+
+	session, err := NewSessionWithConfig(client, "", 1)
+	if err != nil {
+		t.Fatalf(`NewSessionWithConfig(client, "", 1) error = %v`, err)
+	}
+	t.Cleanup(session.Close)
+
+	resp, err := session.Get(server.URL + "/once").Send()
+	if err != nil {
+		t.Fatalf("GET /once error = %v", err)
+	}
+	t.Cleanup(resp.Close)
+	if resp.StatusCode() != http.StatusOK || resp.String() != "arrived" {
+		t.Errorf("GET /once = %d %q, want 200 %q", resp.StatusCode(), resp.String(), "arrived")
+	}
+
+	over, err := session.Get(server.URL + "/twice").Send()
+	if err == nil {
+		over.Close()
+	}
+	var lkErr *LkError
+	if !errors.As(err, &lkErr) || lkErr.Code() != ErrTooManyRedirects {
+		t.Errorf("GET /twice error = %v, want ErrTooManyRedirects", err)
+	}
+}
+
 func TestSessionCookieJarLifecycle(t *testing.T) {
 	server := newLocalFeatureServer(t)
 	client, session := newLocalSession(t)

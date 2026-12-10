@@ -831,7 +831,8 @@ lk_status_t lk_client_builder_set_timeout_total(lk_client_builder_t *builder, ui
 lk_status_t lk_client_builder_set_timeout_ttfb(lk_client_builder_t *builder, uint64_t timeout_ms);
 
 /**
- * Load a serialized native TlsProfile JSON object.
+ * Load an editable TlsProfile JSON object, such as the `profile` field from
+ * lk_tls_profile_extract_json.
  * The input is copied; strict ClientHello mirror
  * templates are rejected. NULL / 0 clears the override. The custom TLS profile
  * overrides the preset's TLS profile regardless of setter order; other preset
@@ -2044,6 +2045,26 @@ lk_status_t lk_streaming_response_header_value_at(const lk_streaming_response_t 
                                                   size_t *out_len);
 
 uint16_t lk_streaming_response_status(const lk_streaming_response_t *stream);
+
+/**
+ * Extract an editable TLS profile, observations and review notes as JSON.
+ * Input is one complete ClientHello handshake or its complete TLS records,
+ * not a PCAP file. This operation performs no network I/O or strict mirroring.
+ *
+ * Pass NULL / 0 for out_json / out_json_capacity to query the JSON byte length.
+ * out_json_len is required and excludes the terminating NUL. To copy the JSON,
+ * provide a caller-owned buffer with at least out_json_len + 1 bytes. A smaller
+ * buffer returns LK_ERR_RESOURCE_LIMIT_EXCEEDED and the required JSON length;
+ * no partial JSON is written. Other errors set the length to zero.
+ */
+lk_status_t lk_tls_profile_extract_json(const char *name_ptr,
+                                        size_t name_len,
+                                        const uint8_t *client_hello_ptr,
+                                        size_t client_hello_len,
+                                        char *out_json,
+                                        size_t out_json_capacity,
+                                        size_t *out_json_len,
+                                        lk_error_t **out_err);
 
 /**
  * Compute an anchor identity from a DER certificate without adding trust.

@@ -40,8 +40,11 @@ const (
 // TrustAnchorPolicy configures Trust Anchor Identifiers negotiation. The zero
 // value is the default: the profile's identifiers and no recovery.
 type TrustAnchorPolicy struct {
+	// Advertisement chooses the identifiers the client advertises.
 	Advertisement TrustAnchorAdvertisement
-	Recovery      TrustAnchorRecovery
+	// Recovery chooses whether a request may reconnect after a failed
+	// handshake.
+	Recovery TrustAnchorRecovery
 }
 
 // trustAnchorIdentityLen is the length of an anchor identity: a SHA-256

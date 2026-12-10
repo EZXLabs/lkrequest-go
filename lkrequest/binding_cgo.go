@@ -1184,6 +1184,10 @@ func init() {
 		return int32(C.lk_preset_export_json((*C.char)(unsafe.Pointer(namePtr)), C.size_t(nameLen), (*C.char)(unsafe.Pointer(outJSON)), C.size_t(outJSONCapacity), (*C.size_t)(unsafe.Pointer(outJSONLen)), (**C.lk_error_t)(unsafe.Pointer(outErr))))
 	}
 
+	ffi_lk_tls_profile_extract_json = func(namePtr uintptr, nameLen uintptr, clientHelloPtr uintptr, clientHelloLen uintptr, outJSON uintptr, outJSONCapacity uintptr, outJSONLen uintptr, outErr uintptr) int32 {
+		return int32(C.lk_tls_profile_extract_json((*C.char)(unsafe.Pointer(namePtr)), C.size_t(nameLen), (*C.uint8_t)(unsafe.Pointer(clientHelloPtr)), C.size_t(clientHelloLen), (*C.char)(unsafe.Pointer(outJSON)), C.size_t(outJSONCapacity), (*C.size_t)(unsafe.Pointer(outJSONLen)), (**C.lk_error_t)(unsafe.Pointer(outErr))))
+	}
+
 	// Read-idle timeout and optional deadlines
 	ffi_lk_client_builder_set_timeout_read_idle = func(builder uintptr, timeoutMs uint64) int32 {
 		return int32(C.lk_client_builder_set_timeout_read_idle((*C.lk_client_builder_t)(unsafe.Pointer(builder)), C.uint64_t(timeoutMs)))

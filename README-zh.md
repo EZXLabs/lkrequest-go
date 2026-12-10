@@ -14,7 +14,7 @@
 
 ## 特性
 
-- **浏览器指纹预设** —— 按名称使用 Chrome / Firefox / Safari 的 TLS+HTTP2 指纹,也可从 profile bundle 加载(可导出、编辑后再加载)
+- **浏览器指纹预设** —— 按名称使用 Chrome / Firefox / Safari 的 TLS+HTTP2 指纹,也可从 profile bundle 加载(可导出、编辑后再加载),或使用从抓到的 ClientHello 提取的 TLS profile
 - **指纹随机化** —— 逐连接的 TLS 扩展顺序抖动(漂移 JA3,仍是真实浏览器);配合 `synthetic-fp` 库可合成跨层身份
 - **HTTP/2 & HTTP/3(QUIC)** —— Alt-Svc 发现、请求级协议偏好、H3 头顺序、请求级 HTTP/2 优先级权重
 - **双引擎** —— 默认 `purego`(无需 C 编译器,内嵌动态库)或 `lkcgo`(CGo,链接随附的动态库)
@@ -366,6 +366,27 @@ client, err := lkrequest.NewClientBuilder().
 - `FingerprintInfoJSON()` 用 `quic_tls` 报告 QUIC 的 TLS profile;QUIC 使用 TCP 的 profile 时为 `null`。
 - 加载 bundle 只是还原其中的字段,并不意味着指纹在线上就与浏览器一致。
 
+`ExtractTLSProfileJSON` 从抓到的 ClientHello 生成 TLS profile:输入是握手消息本身,或承载它的完整 TLS 记录,
+需先从 TCP 流中重组(不接受 PCAP 文件)。返回值包含可编辑的 `profile`、按发送顺序列出各扩展原始内容的
+`observed`,以及 `requires_review`:单次抓包无法确定的部分,如扩展乱序、padding、ECH 和会话恢复,复用前需逐条核对。
+核对后加载其中的 `profile` 对象:
+
+```go
+doc, err := lkrequest.ExtractTLSProfileJSON("captured", clientHello) // clientHello []byte
+var extracted struct {
+	Profile        json.RawMessage   `json:"profile"`
+	RequiresReview []json.RawMessage `json:"requires_review"`
+}
+err = json.Unmarshal([]byte(doc), &extracted)
+client, err := lkrequest.NewClientBuilder().
+	SetPreset("chrome_159").                      // HTTP/2、QUIC 与头顺序
+	SetTLSProfileJSON(string(extracted.Profile)). // 抓包得到的 TLS
+	Build()
+```
+
+提取只覆盖 TLS 层,得到的 profile 也不是抓包的逐字节复刻:其余各层仍来自 preset,构造器上的 ECH、会话恢复、
+随机化等设置照常生效。
+
 ### 信任锚标识(Trust Anchor Identifiers)
 
 Chrome 预设会在 TLS `trust_anchors` 扩展(draft-ietf-tls-trust-anchor-ids)里声明信任锚标识,即客户端
@@ -479,7 +500,7 @@ linux 上需把 `lib/linux_amd64` 加入 `LD_LIBRARY_PATH`(或把库安装到系
 
 | 分组 | 符号 |
 |---|---|
-| 顶层辅助函数 | `Get`、`PostJSON`、`NewClient`、`NewDefaultClient`、`NewSession`、`NewRequest`、`NewMultipart`、`ParseProxyConfig`、`NewMasqueConfig`、`TrustAnchorIdentity`、`ExportPresetJSON` |
+| 顶层辅助函数 | `Get`、`PostJSON`、`NewClient`、`NewDefaultClient`、`NewSession`、`NewRequest`、`NewMultipart`、`ParseProxyConfig`、`NewMasqueConfig`、`TrustAnchorIdentity`、`ExportPresetJSON`、`ExtractTLSProfileJSON` |
 | HTTP 动词 | `Session.Get` / `Post` / `Put` / `Delete` / `Head` / `Patch` / `Options` / `Request` —— `SessionPoolGuard` 同样具备 |
 | 构造器 | `NewClientBuilder`、`NewSessionBuilder`、`NewProxyPoolBuilder`、`NewSessionPoolBuilder` |
 | 核心类型 | `Client`、`Session`、`Request`、`Response`、`StreamingResponse`、`ProxyPool`、`SessionPool`、`ProxyConfig`、`MasqueConfig`、`Multipart`、`Cookie`、`CookieInfo`、`Redirect`、`TrustAnchorPolicy`、`AttemptLimit` |
@@ -487,12 +508,16 @@ linux 上需把 `lib/linux_amd64` 加入 `LD_LIBRARY_PATH`(或把库安装到系
 | 日志 | `InitLog`、`InitLogCallback` |
 | 枚举 | `RandomizeMode`、`FingerprintLayers`、`AcceptEncoding`、`RotationStrategy`、`HttpVersion`、`PreferredHTTPVersion`、`DnsConfig`、`LogLevel`、`ProxyAuthHeader`、`TrustAnchorAdvertisement`、`TrustAnchorRecovery`、`AttemptLimitScope` |
 
-完整 API 文档:`go doc github.com/EZXLabs/lkrequest-go/lkrequest`。
+完整 API 文档:[pkg.go.dev](https://pkg.go.dev/github.com/EZXLabs/lkrequest-go/lkrequest),本地可用 `go doc github.com/EZXLabs/lkrequest-go/lkrequest`。
 
 ## 说明
 
 - `Client` 和 `Session` 可安全地跨 goroutine 共享;`Request` 发送即失效(复用请用 `Clone()`)。
 - `StreamingResponse` 实现了 `io.ReadCloser`。
 - 未调用 `SetPreset` 的 `ClientBuilder`(以及 `NewDefaultClient()`)使用库的默认预设 —— 目前是 `chrome_155`,头顺序也随之生效。需要其他指纹时调用 `SetPreset`,需要固定顺序时调用 `AddHeaderOrder` / `AddCookieOrder`。
-- QUIC/H3、自定义 DNS 解析器、SOCKS5 UDP 探测、协议版本偏好/协商、`ProxyConfig` / `MasqueConfig`、cookie 属性读取、请求级 H2 优先级权重、HTTP/1.1 头名大小写、信任锚标识、自定义 profile 与 profile bundle、读空闲超时与 `DisableTimeout…` 系列、TLS 会话缓存设置、尝试上限与尝试摘要、以及合成档 `SetRandomize` 需要库导出对应符号。在较旧的内嵌库上调用会返回 `lk: ... not supported by the loaded lkrequest library` 错误(构造器会延迟到 `Build()` 报告);包本身仍能正常加载。
-- `FeatureSupported(name)` 可查询已加载的库是否支持某项功能,名称如 `preset-bundle-v2`、`read-idle-timeout`、`optional-total-timeout`、`optional-phase-timeouts`、`tls-session-cache`、`connect-attempt-limit`、`extra-http-attempt-limit`、`attempt-summary`。
+- QUIC/H3、自定义 DNS 解析器、SOCKS5 UDP 探测、协议版本偏好/协商、`ProxyConfig` / `MasqueConfig`、cookie 属性读取、请求级 H2 优先级权重、HTTP/1.1 头名大小写、信任锚标识、自定义 profile 与 profile bundle、TLS profile 提取、读空闲超时与 `DisableTimeout…` 系列、TLS 会话缓存设置、尝试上限与尝试摘要、以及合成档 `SetRandomize` 需要库导出对应符号。在较旧的内嵌库上调用会返回 `lk: ... not supported by the loaded lkrequest library` 错误(构造器会延迟到 `Build()` 报告);包本身仍能正常加载。
+- `FeatureSupported(name)` 可查询已加载的库是否支持某项功能,名称如 `preset-bundle-v2`、`tls-profile-extraction`、`read-idle-timeout`、`optional-total-timeout`、`optional-phase-timeouts`、`tls-session-cache`、`connect-attempt-limit`、`extra-http-attempt-limit`、`attempt-summary`。
+
+## License
+
+Apache-2.0，见 [LICENSE](LICENSE) 与 [NOTICE](NOTICE)。

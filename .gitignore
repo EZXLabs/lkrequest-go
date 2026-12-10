@@ -16,6 +16,9 @@
 *.prof
 coverage.html
 
+# API reference generated with doc2go
+/_site/
+
 # Go workspace
 go.work
 go.work.sum

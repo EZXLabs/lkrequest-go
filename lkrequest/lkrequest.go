@@ -1,17 +1,3 @@
-// Package lk provides Go bindings for the lkrequest HTTP client library.
-//
-// The library supports two binding engines selectable via build tags:
-//   - Default (purego): No C compiler required, uses runtime dynamic loading
-//   - CGo (-tags lkcgo): Static linking, requires C compiler, best performance
-//
-// Quick start:
-//
-//	resp, err := lk.Get("https://example.com")
-//	if err != nil {
-//	    log.Fatal(err)
-//	}
-//	defer resp.Close()
-//	fmt.Println(resp.String())
 package lkrequest
 
 import (
@@ -32,14 +18,21 @@ var (
 	quicH3FeatureSupported bool
 )
 
+// ABIVersion returns the version of the C ABI the loaded library implements.
 func ABIVersion() uint32 {
 	return ffi_lk_abi_version()
 }
 
+// LibraryVersion returns the version of the loaded library, such as
+// "lkrequest-ffi/0.3.0".
 func LibraryVersion() string {
 	return goCString(ffi_lk_library_version())
 }
 
+// FeatureSupported reports whether the loaded library has the feature name,
+// such as "quic-h3", "tls-session-cache" or "attempt-summary"; an unknown name
+// reports false. For "quic-h3" it also checks a client's fingerprint, since
+// older libraries do not report that feature.
 func FeatureSupported(name string) bool {
 	namePtr, nameBuf := stringToCString(name)
 	supported := ffiBool(ffi_lk_feature_supported(namePtr))
@@ -105,6 +98,9 @@ func getDefault() (*Session, error) {
 	return defaultSession, defaultErr
 }
 
+// Get sends a GET request to url through a client and session that the whole
+// process shares, created with the library's defaults on first use. Close the
+// response when done.
 func Get(url string) (*Response, error) {
 	session, err := getDefault()
 	if err != nil {
@@ -119,6 +115,8 @@ func Get(url string) (*Response, error) {
 	return req.Send()
 }
 
+// PostJSON sends the JSON document jsonBody in a POST request to url, through
+// the session Get uses. Close the response when done.
 func PostJSON(url, jsonBody string) (*Response, error) {
 	session, err := getDefault()
 	if err != nil {

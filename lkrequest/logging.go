@@ -18,6 +18,10 @@ var ErrLogAlreadyInitialized = errors.New("lk: logging is already initialized")
 // one-shot initializer on the native side.
 var logInitialized atomic.Bool
 
+// InitLog appends the library's log events at level or above to the file at
+// filePath, creating the file if needed. level is "trace", "debug", "info",
+// "warn" or "error". Logging is set up once per process: a later call to
+// InitLog or InitLogCallback returns ErrLogAlreadyInitialized.
 func InitLog(level string, filePath string) error {
 	if !logInitialized.CompareAndSwap(false, true) {
 		return ErrLogAlreadyInitialized

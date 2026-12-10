@@ -7,7 +7,8 @@ import (
 
 // SetTLSProfileJSON overrides the client's TCP TLS fingerprint with a native
 // TLS profile: a JSON document of the form of the "tls" layer
-// FingerprintInfoJSON reports. The override takes precedence over SetPreset
+// FingerprintInfoJSON reports, such as the "profile" field of what
+// ExtractTLSProfileJSON returns. The override takes precedence over SetPreset
 // and SetPresetJSON whichever is called first; the other layers keep the
 // preset's. An empty profileJSON removes it, restoring the preset's TLS
 // profile. Build reports a profile that is not valid TLS, input over 1 MiB,
@@ -155,6 +156,70 @@ func exportPresetJSON(name string, out []byte) (int, error) {
 		return 0, err
 	}
 	if err := statusError(status, "preset export json"); err != nil {
+		return 0, err
+	}
+	return int(length), nil
+}
+
+// ExtractTLSProfileJSON turns a captured ClientHello into an editable TLS
+// profile named name, returned as a JSON object with three fields:
+//
+//   - "profile": the TLS profile, the document SetTLSProfileJSON takes;
+//   - "observed": the ClientHello's fields as captured, with the raw payload
+//     of each extension in the order sent;
+//   - "requires_review": notes, each with a "field" and a "reason", on what a
+//     single capture cannot establish, such as extension shuffling, padding,
+//     ECH and session resumption, to check before reusing the profile.
+//
+// clientHello is exactly one ClientHello: the handshake message alone, or
+// the complete plaintext TLS records that carry it, reassembled from the TCP
+// stream; a PCAP file is not accepted. The profile is not a byte-for-byte copy
+// of the capture, and trust anchor identifiers keep their captured order,
+// unshuffled. It performs no I/O. A name that is not valid UTF-8 or input that
+// is not one complete ClientHello returns an *LkError with ErrInvalidArgument.
+// Requires a library exporting lk_tls_profile_extract_json.
+func ExtractTLSProfileJSON(name string, clientHello []byte) (string, error) {
+	if ffi_lk_tls_profile_extract_json == nil {
+		return "", unsupportedError("tls profile extract json")
+	}
+
+	// The first call measures the document, the second copies it and a NUL.
+	length, err := extractTLSProfileJSON(name, clientHello, nil)
+	if err != nil {
+		return "", err
+	}
+	out := make([]byte, length+1)
+	if length, err = extractTLSProfileJSON(name, clientHello, out); err != nil {
+		return "", err
+	}
+	return string(out[:length]), nil
+}
+
+// extractTLSProfileJSON makes one lk_tls_profile_extract_json call, copying
+// the document into out unless out is nil, and returns the document's length.
+func extractTLSProfileJSON(name string, clientHello, out []byte) (int, error) {
+	cell := acquireFFIOutCell()
+	defer ffiOutCellPool.Put(cell)
+	namePtr, nameBuf := stringToCString(name)
+	status := ffi_lk_tls_profile_extract_json(
+		namePtr,
+		uintptr(len(name)),
+		bytesPtr(clientHello),
+		uintptr(len(clientHello)),
+		bytesPtr(out),
+		uintptr(len(out)),
+		uintptr(unsafe.Pointer(&cell[0])),
+		uintptr(unsafe.Pointer(&cell[1])),
+	)
+	runtime.KeepAlive(nameBuf)
+	runtime.KeepAlive(clientHello)
+	runtime.KeepAlive(out)
+	length, outErr := cell[0], cell[1]
+
+	if err := extractError(outErr); err != nil {
+		return 0, err
+	}
+	if err := statusError(status, "tls profile extract json"); err != nil {
 		return 0, err
 	}
 	return int(length), nil

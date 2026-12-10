@@ -33,11 +33,11 @@ import (
 const customTrustAnchorID = "81fd5901"
 
 // TestChromeSendsItsTrustAnchorIDsInOneSortedOrder pins how chrome_155 to
-// chrome_158 send their trust anchor identifiers: the 28 each lists, in the
+// chrome_159 send their trust anchor identifiers: the 28 each lists, in the
 // sorted order Chromium encodes them in, go out in that order on every
 // handshake.
 func TestChromeSendsItsTrustAnchorIDsInOneSortedOrder(t *testing.T) {
-	for _, preset := range []string{"chrome_155", "chrome_156", "chrome_157", "chrome_158"} {
+	for _, preset := range []string{"chrome_155", "chrome_156", "chrome_157", "chrome_158", "chrome_159"} {
 		t.Run(preset, func(t *testing.T) {
 			listed := profileTrustAnchorIDs(t, preset)
 			if len(listed) != 28 || !slices.IsSorted(listed) {

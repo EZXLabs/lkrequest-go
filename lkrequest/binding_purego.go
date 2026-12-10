@@ -297,6 +297,7 @@ func init() {
 	registerOptional(&ffi_lk_client_builder_set_preset_json, handle, "lk_client_builder_set_preset_json")
 	registerOptional(&ffi_lk_client_builder_set_preset_file, handle, "lk_client_builder_set_preset_file")
 	registerOptional(&ffi_lk_preset_export_json, handle, "lk_preset_export_json")
+	registerOptional(&ffi_lk_tls_profile_extract_json, handle, "lk_tls_profile_extract_json")
 	// Read-idle timeout and optional deadlines
 	registerOptional(&ffi_lk_client_builder_set_timeout_read_idle, handle, "lk_client_builder_set_timeout_read_idle")
 	registerOptional(&ffi_lk_client_builder_disable_timeout_dns, handle, "lk_client_builder_disable_timeout_dns")

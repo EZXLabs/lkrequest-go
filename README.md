@@ -15,7 +15,7 @@ The package wraps the `lkrequest-ffi` C ABI behind a thin, idiomatic Go API:
 
 ## Features
 
-- **Browser fingerprint presets** — Chrome / Firefox / Safari TLS+HTTP2 fingerprints by name, or loaded from a profile bundle you can export, edit and load back
+- **Browser fingerprint presets** — Chrome / Firefox / Safari TLS+HTTP2 fingerprints by name, loaded from a profile bundle you can export, edit and load back, or with a TLS profile extracted from a captured ClientHello
 - **Fingerprint randomization** — per-connection TLS extension-order jitter (drifts JA3, stays a real browser); synthetic cross-layer identities with the `synthetic-fp` library
 - **HTTP/2 & HTTP/3 (QUIC)** — Alt-Svc discovery, per-request protocol preference, H3 header order, per-request HTTP/2 priority weight
 - **Dual engine** — default `purego` (no C compiler, embedded library) or `lkcgo` (CGo, linking the bundled shared library)
@@ -389,6 +389,29 @@ or bundle whichever is called first, and an empty string hands the layer back.
 - Loading a bundle reproduces its fields; that alone does not make a fingerprint match a browser on
   the wire.
 
+`ExtractTLSProfileJSON` builds a TLS profile from a captured ClientHello: the handshake message, or
+the complete TLS records carrying it, reassembled from the TCP stream (a PCAP file is not accepted).
+It returns the editable `profile`, the `observed` fields with each extension's raw payload in the
+order sent, and `requires_review` notes on what one capture cannot establish, such as extension
+shuffling, padding, ECH and session resumption. Review those notes, then load the `profile` object:
+
+```go
+doc, err := lkrequest.ExtractTLSProfileJSON("captured", clientHello) // clientHello []byte
+var extracted struct {
+	Profile        json.RawMessage   `json:"profile"`
+	RequiresReview []json.RawMessage `json:"requires_review"`
+}
+err = json.Unmarshal([]byte(doc), &extracted)
+client, err := lkrequest.NewClientBuilder().
+	SetPreset("chrome_159").                      // HTTP/2, QUIC and header order
+	SetTLSProfileJSON(string(extracted.Profile)). // TLS from the capture
+	Build()
+```
+
+Only the TLS layer is extracted, and the profile is not a byte-for-byte copy of the capture: the
+other layers still come from the preset, and builder settings such as ECH, session resumption and
+randomization apply as before.
+
 ### Trust Anchor Identifiers
 
 Chrome presets advertise trust anchor identifiers, IDs of the roots the client accepts, in the
@@ -507,7 +530,7 @@ executable or on `PATH`.
 
 | Group | Symbols |
 |---|---|
-| Top-level helpers | `Get`, `PostJSON`, `NewClient`, `NewDefaultClient`, `NewSession`, `NewRequest`, `NewMultipart`, `ParseProxyConfig`, `NewMasqueConfig`, `TrustAnchorIdentity`, `ExportPresetJSON` |
+| Top-level helpers | `Get`, `PostJSON`, `NewClient`, `NewDefaultClient`, `NewSession`, `NewRequest`, `NewMultipart`, `ParseProxyConfig`, `NewMasqueConfig`, `TrustAnchorIdentity`, `ExportPresetJSON`, `ExtractTLSProfileJSON` |
 | HTTP verbs | `Session.Get` / `Post` / `Put` / `Delete` / `Head` / `Patch` / `Options` / `Request` — same set on `SessionPoolGuard` |
 | Builders | `NewClientBuilder`, `NewSessionBuilder`, `NewProxyPoolBuilder`, `NewSessionPoolBuilder` |
 | Core types | `Client`, `Session`, `Request`, `Response`, `StreamingResponse`, `ProxyPool`, `SessionPool`, `ProxyConfig`, `MasqueConfig`, `Multipart`, `Cookie`, `CookieInfo`, `Redirect`, `TrustAnchorPolicy`, `AttemptLimit` |
@@ -515,12 +538,16 @@ executable or on `PATH`.
 | Logging | `InitLog`, `InitLogCallback` |
 | Enums | `RandomizeMode`, `FingerprintLayers`, `AcceptEncoding`, `RotationStrategy`, `HttpVersion`, `PreferredHTTPVersion`, `DnsConfig`, `LogLevel`, `ProxyAuthHeader`, `TrustAnchorAdvertisement`, `TrustAnchorRecovery`, `AttemptLimitScope` |
 
-Full API docs: `go doc github.com/EZXLabs/lkrequest-go/lkrequest`.
+Full API docs: [pkg.go.dev](https://pkg.go.dev/github.com/EZXLabs/lkrequest-go/lkrequest), or `go doc github.com/EZXLabs/lkrequest-go/lkrequest` locally.
 
 ## Notes
 
 - `Client` and `Session` are safe to share across goroutines; `Request` is consume-on-send (reuse via `Clone()`).
 - `StreamingResponse` implements `io.ReadCloser`.
 - A `ClientBuilder` built without `SetPreset`, like `NewDefaultClient()`, uses the library's default preset — currently `chrome_155` — header order included. Call `SetPreset` for another fingerprint, or `AddHeaderOrder` / `AddCookieOrder` to pin a specific order.
-- QUIC/H3, custom DNS resolver, SOCKS5 UDP probe, preferred/negotiated HTTP version, `ProxyConfig` / `MasqueConfig`, cookie attribute readers, the per-request H2 priority weight, HTTP/1.1 header casing, Trust Anchor Identifiers, custom profiles and profile bundles, the read-idle timeout and the `DisableTimeout…` setters, TLS session cache settings, attempt limits and summaries, and synthetic `SetRandomize` tiers require a library that exports the corresponding symbols. Against an older embedded library these return an `lk: ... not supported by the loaded lkrequest library` error (builders defer it to `Build()`); the package still loads normally.
-- `FeatureSupported(name)` tells whether the loaded library has a feature, by names such as `preset-bundle-v2`, `read-idle-timeout`, `optional-total-timeout`, `optional-phase-timeouts`, `tls-session-cache`, `connect-attempt-limit`, `extra-http-attempt-limit` and `attempt-summary`.
+- QUIC/H3, custom DNS resolver, SOCKS5 UDP probe, preferred/negotiated HTTP version, `ProxyConfig` / `MasqueConfig`, cookie attribute readers, the per-request H2 priority weight, HTTP/1.1 header casing, Trust Anchor Identifiers, custom profiles and profile bundles, TLS profile extraction, the read-idle timeout and the `DisableTimeout…` setters, TLS session cache settings, attempt limits and summaries, and synthetic `SetRandomize` tiers require a library that exports the corresponding symbols. Against an older embedded library these return an `lk: ... not supported by the loaded lkrequest library` error (builders defer it to `Build()`); the package still loads normally.
+- `FeatureSupported(name)` tells whether the loaded library has a feature, by names such as `preset-bundle-v2`, `tls-profile-extraction`, `read-idle-timeout`, `optional-total-timeout`, `optional-phase-timeouts`, `tls-session-cache`, `connect-attempt-limit`, `extra-http-attempt-limit` and `attempt-summary`.
+
+## License
+
+Apache-2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).

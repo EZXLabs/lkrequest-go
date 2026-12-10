@@ -6,10 +6,18 @@ import (
 )
 
 var (
+	// ErrRequestConsumed is returned when a request that was already sent is
+	// sent again. Request.Clone makes a copy that can be sent.
 	ErrRequestConsumed = errors.New("lk: request already consumed")
-	ErrNilHandle       = errors.New("lk: nil handle")
+	// ErrNilHandle is returned when a method is called on a nil or closed
+	// value, or is given one.
+	ErrNilHandle = errors.New("lk: nil handle")
 )
 
+// LkError is a failure the library reports. Besides the message it carries an
+// ErrorCode, the Phase of the request that failed, whether trying again may
+// succeed, the HTTP status the failure concerns and diagnostics. Use errors.As
+// to get it from an error. Its methods are safe to call on a nil *LkError.
 type LkError struct {
 	msg         string
 	code        ErrorCode
@@ -58,6 +66,7 @@ func extractError(errPtr uintptr) error {
 	return e
 }
 
+// Error returns the library's message.
 func (e *LkError) Error() string {
 	if e == nil {
 		return ErrNilHandle.Error()
@@ -65,6 +74,7 @@ func (e *LkError) Error() string {
 	return e.msg
 }
 
+// Code returns the class of the failure, or 0 for a nil e.
 func (e *LkError) Code() ErrorCode {
 	if e == nil {
 		return 0
@@ -72,6 +82,7 @@ func (e *LkError) Code() ErrorCode {
 	return e.code
 }
 
+// Phase returns the stage of the request in which the failure occurred.
 func (e *LkError) Phase() Phase {
 	if e == nil {
 		return 0
@@ -79,6 +90,9 @@ func (e *LkError) Phase() Phase {
 	return e.phase
 }
 
+// IsRetryable reports whether the library considers the failure transient, so
+// that trying again may succeed. The retry policies of SessionBuilder rely on
+// it.
 func (e *LkError) IsRetryable() bool {
 	if e == nil {
 		return false
@@ -86,6 +100,8 @@ func (e *LkError) IsRetryable() bool {
 	return e.retryable
 }
 
+// HttpStatus returns the HTTP status code the failure concerns, such as the 4xx
+// or 5xx status of an ErrStatus failure, or -1 if there is none.
 func (e *LkError) HttpStatus() int32 {
 	if e == nil {
 		return 0
@@ -93,6 +109,9 @@ func (e *LkError) HttpStatus() int32 {
 	return e.httpStatus
 }
 
+// DiagnosticsJSON describes the failed request in the format of
+// Response.DiagnosticsJSON, as far as it got, and the reason a preset was
+// refused if that is what failed.
 func (e *LkError) DiagnosticsJSON() string {
 	if e == nil {
 		return ""

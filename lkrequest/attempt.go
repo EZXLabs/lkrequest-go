@@ -22,6 +22,8 @@ const (
 	AttemptLimitUnknown AttemptLimitScope = 4
 )
 
+// String returns the name of the constant, such as "AttemptLimitClient"; any
+// other value reads "AttemptLimitUnknown".
 func (s AttemptLimitScope) String() string {
 	switch s {
 	case AttemptLimitUnset:

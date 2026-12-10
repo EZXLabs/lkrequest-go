@@ -15,11 +15,19 @@ import (
 // address such as "1.1.1.1:53". DNSQuery is the domain queried when Mode is
 // Socks5UDPProbeDNSRoundTrip.
 type Socks5UDPProbeConfig struct {
-	Mode          Socks5UDPProbeMode
-	TimeoutMs     uint64
+	// Mode chooses how far the probe goes.
+	Mode Socks5UDPProbeMode
+	// TimeoutMs limits, in milliseconds, each step of the probe; 0 means 5
+	// seconds.
+	TimeoutMs uint64
+	// DNSServerAddr is the DNS server the round trip queries, as an IP address
+	// and port; "" means "1.1.1.1:53".
 	DNSServerAddr string
+	// DNSServerHost, if set, names the DNS server by a host name for the proxy
+	// to resolve.
 	DNSServerHost string
-	DNSQuery      string
+	// DNSQuery is the name the round trip looks up; "" means "example.com".
+	DNSQuery string
 }
 
 // ffiSocks5UDPProbeConfig mirrors the C lk_socks5_udp_probe_config_t layout.

@@ -12,14 +12,25 @@ import (
 
 // ConnectionPoolStats holds session connection pool statistics.
 type ConnectionPoolStats struct {
-	H3         uint
-	H2         uint
-	H1         uint
-	Total      uint
-	Max        uint
+	// H3 is the number of pooled HTTP/3 connections.
+	H3 uint
+	// H2 is the number of pooled HTTP/2 connections.
+	H2 uint
+	// H1 is the number of pooled HTTP/1.1 connections.
+	H1 uint
+	// Total is the number of pooled connections of every version.
+	Total uint
+	// Max is the most connections the session may keep.
+	Max uint
+	// AtCapacity reports whether Total has reached Max.
 	AtCapacity bool
 }
 
+// Session sends requests with the configuration of the client it was created
+// from, and keeps the state they build up: pooled connections and cookies,
+// along with its proxy, redirect and retry settings. Create one with
+// NewSession, NewSessionWithConfig or a SessionBuilder. A Session is safe for
+// concurrent use.
 type Session struct {
 	ptr    uintptr
 	once   sync.Once
@@ -31,6 +42,10 @@ type Session struct {
 	cookieMu sync.Mutex
 }
 
+// SessionBuilder configures a Session before it is created. Each setter returns
+// the builder so that calls can be chained. The first setter that fails records
+// its error and later setters do nothing; Build then returns that error. Build
+// releases the builder, which cannot be used again.
 type SessionBuilder struct {
 	ptr      uintptr
 	firstErr error
@@ -57,6 +72,8 @@ func (s *Session) loadPtr() uintptr {
 	return atomic.LoadUintptr(&s.ptr)
 }
 
+// NewSession creates a session from client with the default settings: no proxy,
+// at most 10 redirects followed and no retries.
 func NewSession(client *Client) (*Session, error) {
 	cp := client.loadPtr()
 	if cp == 0 {
@@ -86,6 +103,10 @@ func NewSession(client *Client) (*Session, error) {
 	return newSessionFromPtr(outSession, client), nil
 }
 
+// NewSessionWithConfig creates a session from client whose requests go through
+// the proxy at the URL proxy and follow at most maxRedirects redirects. An
+// empty proxy means no proxy, as with NewSession. A request that meets more
+// redirects fails with ErrTooManyRedirects.
 func NewSessionWithConfig(client *Client, proxy string, maxRedirects uint32) (*Session, error) {
 	cp := client.loadPtr()
 	if cp == 0 {
@@ -94,7 +115,8 @@ func NewSessionWithConfig(client *Client, proxy string, maxRedirects uint32) (*S
 
 	cell := acquireFFIOutCell()
 	defer ffiOutCellPool.Put(cell)
-	proxyPtr, proxyBuf := stringToCString(proxy)
+	// The library reads a null pointer, not an empty string, as no proxy.
+	proxyPtr, proxyBuf := optionalStringToCString(proxy)
 	status := ffi_lk_session_new_with_config(
 		cp,
 		proxyPtr,
@@ -120,6 +142,9 @@ func NewSessionWithConfig(client *Client, proxy string, maxRedirects uint32) (*S
 	return newSessionFromPtr(outSession, client), nil
 }
 
+// Clone returns another handle to the same session. Both share its connections,
+// cookies and settings, and each is closed on its own. It returns nil if s is
+// closed.
 func (s *Session) Clone() *Session {
 	p := s.loadPtr()
 	if p == 0 {
@@ -131,6 +156,9 @@ func (s *Session) Clone() *Session {
 	return clone
 }
 
+// SetCookie stores a cookie for url in the session, which later requests send
+// where the usual cookie rules allow. The __Secure- and __Host- name prefixes
+// are not enforced. SetCookieWithAttrs sets the cookie's attributes too.
 func (s *Session) SetCookie(url, name, value string) error {
 	p := s.loadPtr()
 	if p == 0 {
@@ -149,6 +177,9 @@ func (s *Session) SetCookie(url, name, value string) error {
 	return statusError(status, "session set cookie")
 }
 
+// SetCookieWithAttrs stores a cookie for url with the attributes in attrs. An
+// empty Domain makes the cookie host-only, and an empty Path takes the default
+// path of url.
 func (s *Session) SetCookieWithAttrs(url, name, value string, attrs CookieAttrs) error {
 	p := s.loadPtr()
 	if p == 0 {
@@ -193,6 +224,8 @@ func (s *Session) SetCookieWithAttrs(url, name, value string, attrs CookieAttrs)
 	return statusError(status, "session set cookie with attrs")
 }
 
+// RemoveCookie removes every cookie named name that the session holds for the
+// domain of url.
 func (s *Session) RemoveCookie(url, name string) error {
 	p := s.loadPtr()
 	if p == 0 {
@@ -209,6 +242,9 @@ func (s *Session) RemoveCookie(url, name string) error {
 	return statusError(status, "session remove cookie")
 }
 
+// GetCookie returns the value of the cookie named name that the session would
+// send to url; of several at different paths, the one with the longest path
+// wins. The error has code ErrNotFound if there is no such cookie.
 func (s *Session) GetCookie(url, name string) (string, error) {
 	defer runtime.KeepAlive(s)
 	p := s.loadPtr()
@@ -236,6 +272,8 @@ func (s *Session) GetCookie(url, name string) (string, error) {
 	return value, nil
 }
 
+// GetCookiesJSON returns the cookies the session would send to url as a JSON
+// array of objects with "name" and "value" members. GetCookies decodes it.
 func (s *Session) GetCookiesJSON(url string) (string, error) {
 	defer runtime.KeepAlive(s)
 	p := s.loadPtr()
@@ -337,6 +375,7 @@ func (s *Session) cookieInfos(action string, read func(session, outJSONPtr, outJ
 	return cookies, nil
 }
 
+// ClearCookies removes every cookie from the session.
 func (s *Session) ClearCookies() error {
 	p := s.loadPtr()
 	if p == 0 {
@@ -348,6 +387,9 @@ func (s *Session) ClearCookies() error {
 	return statusError(status, "session clear cookies")
 }
 
+// Preconnect opens a connection to the origin of url and adds it to the pool,
+// so that the next request there skips DNS, TCP, TLS and HTTP/2 setup. It does
+// nothing if the pool already holds a connection to that origin.
 func (s *Session) Preconnect(url string) error {
 	p := s.loadPtr()
 	if p == 0 {
@@ -367,6 +409,8 @@ func (s *Session) Preconnect(url string) error {
 	return statusError(status, "session preconnect")
 }
 
+// PreconnectAsync is Preconnect that stops when ctx is done, returning ctx's
+// error. A nil ctx means context.Background.
 func (s *Session) PreconnectAsync(ctx context.Context, url string) error {
 	if ctx == nil {
 		ctx = context.Background()
@@ -411,6 +455,8 @@ func (s *Session) PreconnectAsync(ctx context.Context, url string) error {
 	}
 }
 
+// ConnectionPoolStats reports how many connections the session's pool holds, by
+// HTTP version, and how many it may hold.
 func (s *Session) ConnectionPoolStats() (ConnectionPoolStats, error) {
 	var stats ConnectionPoolStats
 	p := s.loadPtr()
@@ -438,6 +484,8 @@ func (s *Session) ConnectionPoolStats() (ConnectionPoolStats, error) {
 	return stats, nil
 }
 
+// ConnectionPoolClear drops every connection in the session's pool, so that
+// later requests open new ones.
 func (s *Session) ConnectionPoolClear() error {
 	p := s.loadPtr()
 	if p == 0 {
@@ -446,6 +494,8 @@ func (s *Session) ConnectionPoolClear() error {
 	return statusError(ffi_lk_session_connection_pool_clear(p), "session connection pool clear")
 }
 
+// Close frees the session handle. Clones and requests already created from it
+// keep working. Close may be called more than once.
 func (s *Session) Close() {
 	if s == nil {
 		return
@@ -460,6 +510,8 @@ func (s *Session) Close() {
 	})
 }
 
+// NewSessionBuilder returns a SessionBuilder for a session of client. A nil or
+// closed client makes Build fail with ErrNilHandle.
 func NewSessionBuilder(client *Client) *SessionBuilder {
 	builder := &SessionBuilder{client: client}
 	cp := client.loadPtr()
@@ -516,6 +568,9 @@ func (b *SessionBuilder) setStatus(status int32, action string) *SessionBuilder 
 	return b
 }
 
+// SetProxy sends the session's requests through the proxy at the URL proxy,
+// whose scheme is http, https, socks5, socks5h or masque. Request.SetProxy
+// overrides it for a request.
 func (b *SessionBuilder) SetProxy(proxy string) *SessionBuilder {
 	if !b.check() {
 		return b
@@ -527,6 +582,9 @@ func (b *SessionBuilder) SetProxy(proxy string) *SessionBuilder {
 	return b.setStatus(status, "session builder set proxy")
 }
 
+// AddHeaderOrder appends name to the order in which the session's requests send
+// their headers, replacing the client's order once a name is added. See
+// ClientBuilder.AddHeaderOrder.
 func (b *SessionBuilder) AddHeaderOrder(name string) *SessionBuilder {
 	if !b.check() {
 		return b
@@ -538,6 +596,8 @@ func (b *SessionBuilder) AddHeaderOrder(name string) *SessionBuilder {
 	return b.setStatus(status, "session builder add header order")
 }
 
+// AddH3HeaderOrder is AddHeaderOrder for HTTP/3 requests, replacing the
+// client's HTTP/3 order once a name is added.
 func (b *SessionBuilder) AddH3HeaderOrder(name string) *SessionBuilder {
 	if !b.check() {
 		return b
@@ -549,6 +609,8 @@ func (b *SessionBuilder) AddH3HeaderOrder(name string) *SessionBuilder {
 	return b.setStatus(status, "session builder add h3 header order")
 }
 
+// AddCookieOrder appends name to the order of cookies in the Cookie header of
+// the session's requests. See ClientBuilder.AddCookieOrder.
 func (b *SessionBuilder) AddCookieOrder(name string) *SessionBuilder {
 	if !b.check() {
 		return b
@@ -560,6 +622,9 @@ func (b *SessionBuilder) AddCookieOrder(name string) *SessionBuilder {
 	return b.setStatus(status, "session builder add cookie order")
 }
 
+// SetMaxRedirects sets how many redirects a request follows; the default is 10.
+// A request that meets more fails with ErrTooManyRedirects. DisableRedirects
+// returns redirects as they come instead.
 func (b *SessionBuilder) SetMaxRedirects(n uint32) *SessionBuilder {
 	if !b.check() {
 		return b
@@ -567,6 +632,8 @@ func (b *SessionBuilder) SetMaxRedirects(n uint32) *SessionBuilder {
 	return b.setStatus(ffi_lk_session_builder_set_max_redirects(b.ptr, n), "session builder set max redirects")
 }
 
+// DisableRedirects stops the session from following redirects: a redirect
+// response is returned as it is.
 func (b *SessionBuilder) DisableRedirects() *SessionBuilder {
 	if !b.check() {
 		return b
@@ -574,6 +641,8 @@ func (b *SessionBuilder) DisableRedirects() *SessionBuilder {
 	return b.setStatus(ffi_lk_session_builder_disable_redirects(b.ptr), "session builder disable redirects")
 }
 
+// SetECHConfig sets the ECHConfigList the session's TLS connections use,
+// overriding ClientBuilder.SetECHConfig.
 func (b *SessionBuilder) SetECHConfig(data []byte) *SessionBuilder {
 	if !b.check() {
 		return b
@@ -584,6 +653,9 @@ func (b *SessionBuilder) SetECHConfig(data []byte) *SessionBuilder {
 	return b.setStatus(status, "session builder set ech config")
 }
 
+// SetHTTP1Only makes the session send every request over HTTP/1.1, even when
+// the server offers HTTP/2. HTTP/1.1 connections are not capped by the default
+// connection budget; SetMaxConnections sets a limit.
 func (b *SessionBuilder) SetHTTP1Only() *SessionBuilder {
 	if !b.check() {
 		return b
@@ -591,6 +663,8 @@ func (b *SessionBuilder) SetHTTP1Only() *SessionBuilder {
 	return b.setStatus(ffi_lk_session_builder_set_http1_only(b.ptr), "session builder set http1 only")
 }
 
+// SetHTTP2Only makes the session use HTTP/2 only: a server that does not
+// negotiate it fails the connection.
 func (b *SessionBuilder) SetHTTP2Only() *SessionBuilder {
 	if !b.check() {
 		return b
@@ -598,6 +672,8 @@ func (b *SessionBuilder) SetHTTP2Only() *SessionBuilder {
 	return b.setStatus(ffi_lk_session_builder_set_http2_only(b.ptr), "session builder set http2 only")
 }
 
+// SetHTTP3Only makes the session use HTTP/3 only, which needs a client whose
+// fingerprint includes QUIC; otherwise requests fail with ErrInvalidConfig.
 func (b *SessionBuilder) SetHTTP3Only() *SessionBuilder {
 	if !b.check() {
 		return b
@@ -623,6 +699,9 @@ func (b *SessionBuilder) SetHTTP3WithFallback() *SessionBuilder {
 	)
 }
 
+// SetDefaultAcceptEncoding sets the encodings the session's requests announce
+// in Accept-Encoding, and decompresses response bodies to match. Zero clears
+// it. Request.SetAcceptEncoding overrides it for a request.
 func (b *SessionBuilder) SetDefaultAcceptEncoding(bits AcceptEncoding) *SessionBuilder {
 	if !b.check() {
 		return b
@@ -633,6 +712,8 @@ func (b *SessionBuilder) SetDefaultAcceptEncoding(bits AcceptEncoding) *SessionB
 	)
 }
 
+// SetMaxConnections caps the connections the session keeps, overriding
+// ClientBuilder.SetMaxConnectionsPerSession.
 func (b *SessionBuilder) SetMaxConnections(n uint) *SessionBuilder {
 	if !b.check() {
 		return b
@@ -643,6 +724,8 @@ func (b *SessionBuilder) SetMaxConnections(n uint) *SessionBuilder {
 	)
 }
 
+// SetIdleTimeout drops pooled connections that have been idle longer than ms
+// milliseconds; the default is 90 seconds.
 func (b *SessionBuilder) SetIdleTimeout(ms uint64) *SessionBuilder {
 	if !b.check() {
 		return b
@@ -650,6 +733,15 @@ func (b *SessionBuilder) SetIdleTimeout(ms uint64) *SessionBuilder {
 	return b.setStatus(ffi_lk_session_builder_set_idle_timeout(b.ptr, ms), "session builder set idle timeout")
 }
 
+// SetRetryFixed retries a failed request up to maxRetries times, waiting
+// intervalMs milliseconds before each retry. Requests are not retried by
+// default.
+//
+// A request is retried when it fails with an error LkError.IsRetryable reports,
+// or gets a 429, 502, 503 or 520-530 status. GET, HEAD, OPTIONS and TRACE are
+// always retried. Other methods are retried after an error only when the
+// request never reached the server, and after a status only on 429 and 503.
+// Every attempt and wait counts toward the request's total timeout.
 func (b *SessionBuilder) SetRetryFixed(maxRetries uint32, intervalMs uint64) *SessionBuilder {
 	if !b.check() {
 		return b
@@ -660,6 +752,10 @@ func (b *SessionBuilder) SetRetryFixed(maxRetries uint32, intervalMs uint64) *Se
 	)
 }
 
+// SetRetryExponential retries a failed request up to maxRetries times, waiting
+// baseMs milliseconds before the first retry and doubling the wait each time,
+// up to maxMs. jitter varies each wait by up to 25% either way. Which requests
+// are retried is described at SetRetryFixed.
 func (b *SessionBuilder) SetRetryExponential(maxRetries uint32, baseMs, maxMs uint64, jitter bool) *SessionBuilder {
 	if !b.check() {
 		return b
@@ -670,6 +766,8 @@ func (b *SessionBuilder) SetRetryExponential(maxRetries uint32, baseMs, maxMs ui
 	)
 }
 
+// Build creates the session, or returns the first error a setter recorded.
+// Either way it releases the builder, which cannot be used again.
 func (b *SessionBuilder) Build() (*Session, error) {
 	if b == nil {
 		return nil, ErrNilHandle

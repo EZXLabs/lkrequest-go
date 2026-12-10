@@ -5,34 +5,67 @@ import (
 	"strings"
 )
 
+// ErrorCode classifies a failure the library reports, as LkError.Code returns
+// it.
 type ErrorCode int32
 
 const (
-	ErrUnknown               ErrorCode = 1
-	ErrInvalidArgument       ErrorCode = 2
-	ErrInternalPanic         ErrorCode = 3
-	ErrStreamClosed          ErrorCode = 4
-	ErrInvalidHandle         ErrorCode = 5
-	ErrBusy                  ErrorCode = 6
+	// ErrUnknown is a failure the library does not classify.
+	ErrUnknown ErrorCode = 1
+	// ErrInvalidArgument is an invalid argument, such as a malformed header
+	// name.
+	ErrInvalidArgument ErrorCode = 2
+	// ErrInternalPanic is a panic inside the library, or a failure newer than
+	// this code list.
+	ErrInternalPanic ErrorCode = 3
+	// ErrStreamClosed is a read from a streaming response that is closed.
+	ErrStreamClosed ErrorCode = 4
+	// ErrInvalidHandle is a call on a handle that is invalid or already freed.
+	ErrInvalidHandle ErrorCode = 5
+	// ErrBusy is a request for the result of an operation still in progress.
+	ErrBusy ErrorCode = 6
+	// ErrResourceLimitExceeded is a limit reached, such as a size limit, the
+	// outstanding-operation cap or an attempt limit.
 	ErrResourceLimitExceeded ErrorCode = 7
-	ErrInvalidConfig         ErrorCode = 8
-	ErrNotFound              ErrorCode = 9
-	ErrDecompressionFailed   ErrorCode = 10
-	ErrTLS                   ErrorCode = 11
-	ErrHTTP                  ErrorCode = 12
-	ErrH2                    ErrorCode = 13
-	ErrIO                    ErrorCode = 14
-	ErrProxy                 ErrorCode = 15
-	ErrConnection            ErrorCode = 16
-	ErrTimeout               ErrorCode = 17
-	ErrTooManyRedirects      ErrorCode = 18
-	ErrPool                  ErrorCode = 19
-	ErrURLParse              ErrorCode = 20
-	ErrStatus                ErrorCode = 21
-	ErrQUIC                  ErrorCode = 22
-	ErrH3                    ErrorCode = 23
+	// ErrInvalidConfig is a configuration the library rejects or cannot use.
+	ErrInvalidConfig ErrorCode = 8
+	// ErrNotFound is a lookup that found nothing, such as a missing cookie.
+	ErrNotFound ErrorCode = 9
+	// ErrDecompressionFailed is a response body that could not be decoded.
+	ErrDecompressionFailed ErrorCode = 10
+	// ErrTLS is a TLS failure, a TLS alert from the peer included.
+	ErrTLS ErrorCode = 11
+	// ErrHTTP is an HTTP protocol failure.
+	ErrHTTP ErrorCode = 12
+	// ErrH2 is an HTTP/2 failure.
+	ErrH2 ErrorCode = 13
+	// ErrIO is an I/O failure.
+	ErrIO ErrorCode = 14
+	// ErrProxy is a proxy failure.
+	ErrProxy ErrorCode = 15
+	// ErrConnection is a failure to connect, or a connection closed while in
+	// use.
+	ErrConnection ErrorCode = 16
+	// ErrTimeout is a timeout; LkError.Phase tells which phase ran out of time.
+	ErrTimeout ErrorCode = 17
+	// ErrTooManyRedirects is a request that met more redirects than its session
+	// follows.
+	ErrTooManyRedirects ErrorCode = 18
+	// ErrPool is a connection pool failure, such as a session at its connection
+	// limit.
+	ErrPool ErrorCode = 19
+	// ErrURLParse is a URL that could not be parsed.
+	ErrURLParse ErrorCode = 20
+	// ErrStatus is a 4xx or 5xx status, as Response.ErrorForStatus reports it.
+	ErrStatus ErrorCode = 21
+	// ErrQUIC is a QUIC failure, the handshake included.
+	ErrQUIC ErrorCode = 22
+	// ErrH3 is an HTTP/3 failure.
+	ErrH3 ErrorCode = 23
 )
 
+// String returns the name of the constant, such as "ErrTimeout", or
+// "ErrorCode(n)" for a value without one.
 func (c ErrorCode) String() string {
 	switch c {
 	case ErrUnknown:
@@ -86,22 +119,38 @@ func (c ErrorCode) String() string {
 	}
 }
 
+// Phase is the stage of a request in which a failure occurred, as LkError.Phase
+// returns it.
 type Phase int32
 
 const (
-	PhaseNone          Phase = 0
+	// PhaseNone means the failure is not tied to a stage.
+	PhaseNone Phase = 0
+	// PhaseDNSResolution is resolving the host name.
 	PhaseDNSResolution Phase = 1
-	PhaseTCPConnect    Phase = 2
-	PhaseProxyTunnel   Phase = 3
-	PhaseTLSHandshake  Phase = 4
+	// PhaseTCPConnect is opening the TCP connection.
+	PhaseTCPConnect Phase = 2
+	// PhaseProxyTunnel is setting up a tunnel through a proxy, with HTTP
+	// CONNECT or SOCKS5.
+	PhaseProxyTunnel Phase = 3
+	// PhaseTLSHandshake is the TLS handshake.
+	PhaseTLSHandshake Phase = 4
+	// PhaseH2Negotiation is setting up HTTP/2, the SETTINGS exchange.
 	PhaseH2Negotiation Phase = 5
-	PhaseH2CUpgrade    Phase = 6
-	PhaseHTTPRequest   Phase = 7
+	// PhaseH2CUpgrade is the upgrade from HTTP/1.1 to cleartext HTTP/2.
+	PhaseH2CUpgrade Phase = 6
+	// PhaseHTTPRequest is sending the request and receiving the response.
+	PhaseHTTPRequest Phase = 7
+	// PhaseQUICHandshake is the QUIC handshake.
 	PhaseQUICHandshake Phase = 8
+	// PhaseH3Negotiation is setting up HTTP/3.
 	PhaseH3Negotiation Phase = 9
-	PhaseQUICFallback  Phase = 10
+	// PhaseQUICFallback is falling back from HTTP/3 to HTTP over TCP.
+	PhaseQUICFallback Phase = 10
 )
 
+// String returns the name of the constant, such as "PhaseTLSHandshake", or
+// "Phase(n)" for a value without one.
 func (p Phase) String() string {
 	switch p {
 	case PhaseNone:
@@ -131,16 +180,24 @@ func (p Phase) String() string {
 	}
 }
 
+// HttpVersion is an HTTP protocol version.
 type HttpVersion int32
 
 const (
+	// HttpVersionUnknown means the version is not known.
 	HttpVersionUnknown HttpVersion = 0
-	HttpVersion10      HttpVersion = 10
-	HttpVersion11      HttpVersion = 11
-	HttpVersion2       HttpVersion = 20
-	HttpVersion3       HttpVersion = 30
+	// HttpVersion10 is HTTP/1.0.
+	HttpVersion10 HttpVersion = 10
+	// HttpVersion11 is HTTP/1.1.
+	HttpVersion11 HttpVersion = 11
+	// HttpVersion2 is HTTP/2.
+	HttpVersion2 HttpVersion = 20
+	// HttpVersion3 is HTTP/3.
+	HttpVersion3 HttpVersion = 30
 )
 
+// String returns the name of the constant, such as "HttpVersion2", or
+// "HttpVersion(n)" for a value without one.
 func (v HttpVersion) String() string {
 	switch v {
 	case HttpVersionUnknown:
@@ -158,16 +215,26 @@ func (v HttpVersion) String() string {
 	}
 }
 
+// OpState is the state of an asynchronous operation in the library. The methods
+// that take a context wait for their operations themselves, so an OpState only
+// shows up in the text of an error about an unexpected state.
 type OpState int32
 
 const (
-	OpInProgress   OpState = 0
-	OpCompletedOK  OpState = 1
+	// OpInProgress means the operation is still running.
+	OpInProgress OpState = 0
+	// OpCompletedOK means the operation succeeded.
+	OpCompletedOK OpState = 1
+	// OpCompletedErr means the operation failed.
 	OpCompletedErr OpState = 2
-	OpCancelled    OpState = 3
-	OpConsumed     OpState = 4
+	// OpCancelled means the operation was cancelled.
+	OpCancelled OpState = 3
+	// OpConsumed means the result of the operation was already taken.
+	OpConsumed OpState = 4
 )
 
+// String returns the name of the constant, such as "OpCompletedOK", or
+// "OpState(n)" for a value without one.
 func (s OpState) String() string {
 	switch s {
 	case OpInProgress:
@@ -185,15 +252,23 @@ func (s OpState) String() string {
 	}
 }
 
+// AcceptEncoding is a set of content encodings, combined with |, that a request
+// announces in Accept-Encoding and decodes in responses.
 type AcceptEncoding uint8
 
 const (
-	AcceptEncodingGzip    AcceptEncoding = 0x01
-	AcceptEncodingBr      AcceptEncoding = 0x02
+	// AcceptEncodingGzip is gzip.
+	AcceptEncodingGzip AcceptEncoding = 0x01
+	// AcceptEncodingBr is Brotli.
+	AcceptEncodingBr AcceptEncoding = 0x02
+	// AcceptEncodingDeflate is deflate.
 	AcceptEncodingDeflate AcceptEncoding = 0x04
-	AcceptEncodingZstd    AcceptEncoding = 0x08
+	// AcceptEncodingZstd is Zstandard.
+	AcceptEncodingZstd AcceptEncoding = 0x08
 )
 
+// String returns the names of the encodings in e joined by "|", such as
+// "AcceptEncodingGzip|AcceptEncodingBr", or "AcceptEncoding(0)" for none.
 func (e AcceptEncoding) String() string {
 	if e == 0 {
 		return "AcceptEncoding(0)"
@@ -221,18 +296,32 @@ func (e AcceptEncoding) String() string {
 	return strings.Join(parts, "|")
 }
 
+// DnsConfig selects a built-in DNS resolver for ClientBuilder.SetDNS.
 type DnsConfig int32
 
 const (
-	DnsSystem          DnsConfig = 0
-	DnsGoogle          DnsConfig = 1
-	DnsGoogleHTTPS     DnsConfig = 2
-	DnsCloudflare      DnsConfig = 3
+	// DnsSystem is the operating system's resolver, the default.
+	DnsSystem DnsConfig = 0
+	// DnsGoogle is Google Public DNS, 8.8.8.8 and 8.8.4.4, over UDP.
+	DnsGoogle DnsConfig = 1
+	// DnsGoogleHTTPS is Google Public DNS over HTTPS. It needs a library built
+	// with DNS-over-HTTPS support; with one built without it, as the embedded
+	// libraries are, lookups fail.
+	DnsGoogleHTTPS DnsConfig = 2
+	// DnsCloudflare is Cloudflare DNS, 1.1.1.1 and 1.0.0.1, over UDP.
+	DnsCloudflare DnsConfig = 3
+	// DnsCloudflareHTTPS is Cloudflare DNS over HTTPS, with the same
+	// requirement as DnsGoogleHTTPS.
 	DnsCloudflareHTTPS DnsConfig = 4
-	DnsQuad9           DnsConfig = 5
-	DnsQuad9HTTPS      DnsConfig = 6
+	// DnsQuad9 is Quad9 DNS, 9.9.9.9, over UDP, which validates DNSSEC.
+	DnsQuad9 DnsConfig = 5
+	// DnsQuad9HTTPS is Quad9 DNS over HTTPS, with the same requirement as
+	// DnsGoogleHTTPS.
+	DnsQuad9HTTPS DnsConfig = 6
 )
 
+// String returns the name of the constant, such as "DnsSystem", or
+// "DnsConfig(n)" for a value without one.
 func (d DnsConfig) String() string {
 	switch d {
 	case DnsSystem:
@@ -254,13 +343,18 @@ func (d DnsConfig) String() string {
 	}
 }
 
+// RotationStrategy is the order in which a pool takes the proxies of its list.
 type RotationStrategy int32
 
 const (
+	// RotationRoundRobin takes the proxies in turn, the default.
 	RotationRoundRobin RotationStrategy = 0
-	RotationRandom     RotationStrategy = 1
+	// RotationRandom takes a proxy at random each time.
+	RotationRandom RotationStrategy = 1
 )
 
+// String returns the name of the constant, such as "RotationRandom", or
+// "RotationStrategy(n)" for a value without one.
 func (r RotationStrategy) String() string {
 	switch r {
 	case RotationRoundRobin:
@@ -292,6 +386,8 @@ const (
 	RandomizeFull RandomizeMode = 3
 )
 
+// String returns the name of the constant, such as "RandomizeOff", or
+// "RandomizeMode(n)" for a value without one.
 func (m RandomizeMode) String() string {
 	switch m {
 	case RandomizeOff:
@@ -328,9 +424,13 @@ const (
 // CookieAttrs controls optional attributes when inserting a cookie into a session jar.
 // Empty Path or Domain values are omitted.
 type CookieAttrs struct {
-	Path     string
-	Domain   string
-	Secure   bool
+	// Path is the cookie's path; "" takes the default path of the URL.
+	Path string
+	// Domain is the domain the cookie applies to; "" makes it host-only.
+	Domain string
+	// Secure limits the cookie to HTTPS requests.
+	Secure bool
+	// HTTPOnly marks the cookie HttpOnly.
 	HTTPOnly bool
 }
 
@@ -343,7 +443,9 @@ type CookieAttrs struct {
 // JSON tags match the payload of lk_session_get_cookies_json. For a session
 // cookie's attributes, see CookieInfo.
 type Cookie struct {
-	Name  string `json:"name"`
+	// Name is the cookie name.
+	Name string `json:"name"`
+	// Value is the cookie value.
 	Value string `json:"value"`
 }
 
@@ -352,7 +454,9 @@ type Cookie struct {
 // Session.GetAllCookies. Two cookies sharing a name at different paths are two
 // entries here, told apart by Path. The JSON tags match the library payload.
 type CookieInfo struct {
-	Name  string `json:"name"`
+	// Name is the cookie name.
+	Name string `json:"name"`
+	// Value is the cookie value.
 	Value string `json:"value"`
 	// Domain is the domain the cookie is scoped to, or "" if the library
 	// reports none.
@@ -362,9 +466,11 @@ type CookieInfo struct {
 	HostOnly bool `json:"host_only"`
 	// Path is the Path attribute, or the default path derived from the request
 	// URL when the server sent none.
-	Path     string `json:"path"`
-	Secure   bool   `json:"secure"`
-	HTTPOnly bool   `json:"http_only"`
+	Path string `json:"path"`
+	// Secure reports whether the cookie is sent over HTTPS only.
+	Secure bool `json:"secure"`
+	// HTTPOnly reports whether the cookie is marked HttpOnly.
+	HTTPOnly bool `json:"http_only"`
 	// SameSite is "Strict", "Lax" or "None", or "" when the cookie carries no
 	// SameSite attribute.
 	SameSite string `json:"same_site"`
@@ -381,7 +487,9 @@ func (c CookieInfo) IsPersistent() bool {
 
 // Redirect is one hop of a response redirect chain.
 type Redirect struct {
-	URL    string
+	// URL is the URL that answered with the redirect.
+	URL string
+	// Status is the status code of the redirect.
 	Status int
 }
 
@@ -390,13 +498,21 @@ type Redirect struct {
 type PreferredHTTPVersion int32
 
 const (
-	PreferredHTTPVersionAuto              PreferredHTTPVersion = 0
-	PreferredHTTPVersionHTTP1Only         PreferredHTTPVersion = 10
-	PreferredHTTPVersionHTTP2Only         PreferredHTTPVersion = 20
-	PreferredHTTPVersionHTTP3Only         PreferredHTTPVersion = 30
+	// PreferredHTTPVersionAuto leaves the choice to the session.
+	PreferredHTTPVersionAuto PreferredHTTPVersion = 0
+	// PreferredHTTPVersionHTTP1Only uses HTTP/1.1 only.
+	PreferredHTTPVersionHTTP1Only PreferredHTTPVersion = 10
+	// PreferredHTTPVersionHTTP2Only uses HTTP/2 only.
+	PreferredHTTPVersionHTTP2Only PreferredHTTPVersion = 20
+	// PreferredHTTPVersionHTTP3Only uses HTTP/3 only.
+	PreferredHTTPVersionHTTP3Only PreferredHTTPVersion = 30
+	// PreferredHTTPVersionHTTP3WithFallback prefers HTTP/3 and falls back to
+	// HTTP over TCP when QUIC fails.
 	PreferredHTTPVersionHTTP3WithFallback PreferredHTTPVersion = 31
 )
 
+// String returns the name of the constant, such as "PreferredHTTPVersionAuto",
+// or "PreferredHTTPVersion(n)" for a value without one.
 func (v PreferredHTTPVersion) String() string {
 	switch v {
 	case PreferredHTTPVersionAuto:
@@ -425,6 +541,9 @@ const (
 	Socks5UDPProbeDNSRoundTrip Socks5UDPProbeMode = 1
 )
 
+// String returns the name of the constant, such as
+// "Socks5UDPProbeDNSRoundTrip", or "Socks5UDPProbeMode(n)" for a value without
+// one.
 func (m Socks5UDPProbeMode) String() string {
 	switch m {
 	case Socks5UDPProbeAssociateOnly:
@@ -441,11 +560,20 @@ func (m Socks5UDPProbeMode) String() string {
 type Socks5UDPProbePhase int32
 
 const (
-	Socks5UDPProbePhaseNotSocks5    Socks5UDPProbePhase = 0
+	// Socks5UDPProbePhaseNotSocks5 means the proxy is not a SOCKS5 proxy, so
+	// nothing was tried.
+	Socks5UDPProbePhaseNotSocks5 Socks5UDPProbePhase = 0
+	// Socks5UDPProbePhaseUDPAssociate means the result was decided at the UDP
+	// ASSOCIATE command.
 	Socks5UDPProbePhaseUDPAssociate Socks5UDPProbePhase = 1
+	// Socks5UDPProbePhaseUDPRoundTrip means the result was decided by the DNS
+	// query through the relay.
 	Socks5UDPProbePhaseUDPRoundTrip Socks5UDPProbePhase = 2
 )
 
+// String returns the name of the constant, such as
+// "Socks5UDPProbePhaseUDPAssociate", or "Socks5UDPProbePhase(n)" for a value
+// without one.
 func (p Socks5UDPProbePhase) String() string {
 	switch p {
 	case Socks5UDPProbePhaseNotSocks5:
@@ -464,13 +592,24 @@ func (p Socks5UDPProbePhase) String() string {
 type Socks5UDPProbeSupport int32
 
 const (
-	Socks5UDPSupportNotSocks5   Socks5UDPProbeSupport = 0
+	// Socks5UDPSupportNotSocks5 means the proxy is not a SOCKS5 proxy.
+	Socks5UDPSupportNotSocks5 Socks5UDPProbeSupport = 0
+	// Socks5UDPSupportAssociateOK means UDP ASSOCIATE succeeded; the relay was
+	// not tested.
 	Socks5UDPSupportAssociateOK Socks5UDPProbeSupport = 1
-	Socks5UDPSupportRelayOK     Socks5UDPProbeSupport = 2
+	// Socks5UDPSupportRelayOK means a DNS query made it through the relay and
+	// back.
+	Socks5UDPSupportRelayOK Socks5UDPProbeSupport = 2
+	// Socks5UDPSupportUnsupported means the proxy refused UDP ASSOCIATE as a
+	// command it does not support.
 	Socks5UDPSupportUnsupported Socks5UDPProbeSupport = 3
-	Socks5UDPSupportFailed      Socks5UDPProbeSupport = 4
+	// Socks5UDPSupportFailed means the probe failed for another reason, such as
+	// a timeout or an error.
+	Socks5UDPSupportFailed Socks5UDPProbeSupport = 4
 )
 
+// String returns the name of the constant, such as "Socks5UDPSupportRelayOK",
+// or "Socks5UDPProbeSupport(n)" for a value without one.
 func (s Socks5UDPProbeSupport) String() string {
 	switch s {
 	case Socks5UDPSupportNotSocks5:

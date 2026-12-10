@@ -352,7 +352,7 @@ func ExampleNewSessionWithConfig() {
 	}
 	defer client.Close()
 
-	session, err := NewSessionWithConfig(client, "", 5)
+	session, err := NewSessionWithConfig(client, "", 5) // no proxy, at most 5 redirects
 	if err != nil {
 		return
 	}
